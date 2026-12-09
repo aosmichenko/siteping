@@ -502,6 +502,11 @@ const JSON_COLUMNS = Object.entries(SITEPING_MODELS).flatMap(([model, def]) =>
     .map(([field]) => `${model}.${field}`),
 );
 
+/** `a`, `a and b`, `a, b and c`. */
+function listJoin(items: readonly string[]): string {
+  return items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`;
+}
+
 /**
  * Connectors no Siteping schema can target, and why. `sync`, `status` and
  * `init` stop there with the reason instead of writing a schema that
@@ -510,7 +515,7 @@ const JSON_COLUMNS = Object.entries(SITEPING_MODELS).flatMap(([model, def]) =>
 const UNSUPPORTED_PROVIDERS: ReadonlyMap<string, string> = new Map([
   [
     "sqlserver",
-    `SQL Server is not supported: Prisma's SQL Server connector has no Json type, which ${JSON_COLUMNS.join(" and ")} use.`,
+    `SQL Server is not supported: Prisma's SQL Server connector has no Json type, which ${listJoin(JSON_COLUMNS)} use.`,
   ],
   [
     "mongodb",

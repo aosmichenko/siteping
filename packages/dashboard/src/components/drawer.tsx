@@ -1,9 +1,10 @@
-import type { FeedbackPermissions, FeedbackStatus } from "@siteping/core";
+import type { AttachmentCapabilities, FeedbackPermissions, FeedbackStatus, MediaAttachment } from "@siteping/core";
 import type { ReactElement, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import { formatAbsolute, formatRelativeTime, recordPageUrl, shortId, toDateTimeAttr } from "../format.js";
 import { getStatusLabel, getTypeLabel } from "../i18n/index.js";
 import type { InboxRecord, InboxSiteUrl, InboxState } from "../types.js";
+import { AttachmentGallery } from "./attachments.js";
 import { statusIcon, trapTab, useInboxUi } from "./context.js";
 import { Diagnostics } from "./diagnostics.js";
 import { EvidenceCard } from "./evidence-card.js";
@@ -25,8 +26,11 @@ interface DrawerProps {
   permissions: FeedbackPermissions;
   /** What the user may do with one reply of it. */
   commentPermissionsOf: InboxState["commentPermissionsOf"];
-  onAddComment: (id: string, body: string, clientId: string) => Promise<void>;
+  onAddComment: (id: string, body: string, clientId: string, attachments: MediaAttachment[]) => Promise<void>;
   onDeleteComment: (id: string, commentId: string) => Promise<void>;
+  /** What a reply may carry — see `InboxState.attachments`. */
+  attachments?: AttachmentCapabilities | null | undefined;
+  onUploadAttachment?: InboxState["uploadAttachment"] | undefined;
 }
 
 /**
@@ -47,6 +51,8 @@ export function Drawer({
   commentPermissionsOf,
   onAddComment,
   onDeleteComment,
+  attachments,
+  onUploadAttachment,
 }: DrawerProps): ReactElement {
   const { t, locale, focusList } = useInboxUi();
   const panelRef = useRef<HTMLDivElement | null>(null);
@@ -135,6 +141,7 @@ export function Drawer({
         <div className="spd-drawer-scroll">
           <EvidenceCard record={record} />
           <p className="spd-message">{record.message}</p>
+          <AttachmentGallery attachments={record.attachments} />
           <dl className="spd-meta-grid">
             <dt className="spd-meta-label">{t("drawer.author")}</dt>
             <dd className="spd-meta-value">
@@ -177,8 +184,10 @@ export function Drawer({
             record={record}
             canComment={permissions.canComment}
             canDelete={(comment) => commentPermissionsOf(record, comment).canDelete}
-            onAdd={(body, clientId) => onAddComment(record.id, body, clientId)}
+            onAdd={(body, clientId, files) => onAddComment(record.id, body, clientId, files)}
             onDelete={(commentId) => onDeleteComment(record.id, commentId)}
+            attachments={attachments}
+            onUpload={onUploadAttachment}
           />
           {permissions.canDelete ? (
             <div className="spd-danger-zone">

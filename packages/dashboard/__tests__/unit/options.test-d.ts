@@ -3,7 +3,15 @@
  * mode — never executed).
  */
 
-import type { CommentCreateInput, CommentRecord, FeedbackPage, FeedbackRecord, SitepingStore } from "@siteping/core";
+import type {
+  AttachmentCapabilities,
+  CommentCreateInput,
+  CommentRecord,
+  FeedbackPage,
+  FeedbackRecord,
+  MediaAttachment,
+  SitepingStore,
+} from "@siteping/core";
 import { describe, expectTypeOf, it } from "vitest";
 import type * as Dashboard from "../../src/index.js";
 import type {
@@ -116,8 +124,9 @@ describe("InboxState", () => {
     expectTypeOf<InboxState["canComment"]>().toEqualTypeOf<boolean>();
     expectTypeOf<InboxState["canDeleteComment"]>().toEqualTypeOf<boolean>();
     expectTypeOf<InboxState["addComment"]>().toEqualTypeOf<
-      (id: string, body: string, clientId?: string) => Promise<void>
+      (id: string, body: string, clientId?: string, attachments?: MediaAttachment[]) => Promise<void>
     >();
+    expectTypeOf<InboxState["attachments"]>().toEqualTypeOf<AttachmentCapabilities | null>();
     expectTypeOf<InboxState["deleteComment"]>().toEqualTypeOf<(id: string, commentId: string) => Promise<void>>();
   });
 

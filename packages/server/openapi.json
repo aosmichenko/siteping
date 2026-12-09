@@ -2,14 +2,14 @@
   "openapi": "3.1.0",
   "info": {
     "title": "SitePing HTTP API",
-    "version": "1",
+    "version": "2",
     "description": "The protocol `createSitepingHandler` (`@siteping/server`) serves: one endpoint, mounted at any path (`/api/siteping` here, what `npx @siteping/cli init` generates), five methods, JSON bodies. `info.version` is the protocol version every response names in its `X-Siteping-Protocol` header, and a list response sends as `protocol`. Error strings are informational: branch on the status code. See https://siteping.dev/docs/server#wire-protocol.",
     "license": {
       "name": "MIT",
       "identifier": "MIT"
     }
   },
-  "x-siteping-protocol": 1,
+  "x-siteping-protocol": 2,
   "paths": {
     "/api/siteping": {
       "get": {
@@ -179,8 +179,33 @@
       },
       "post": {
         "operationId": "createFeedbackOrComment",
-        "summary": "Create a feedback, or a comment on one",
-        "description": "Routed by the body: one carrying `feedbackId` posts a comment to that feedback's thread, any other creates a feedback. Both are idempotent on `clientId`: a replay answers `201` with the stored record.",
+        "summary": "Create a feedback, or a comment on one, or upload an attachment",
+        "description": "Routed by the body: one carrying `feedbackId` posts a comment to that feedback's thread, any other JSON body creates a feedback. Both are idempotent on `clientId`: a replay answers `201` with the stored record. A body that is an image or a video (its `Content-Type` one of the attachment types) is an upload, with `projectName` and `name` in the query: the file's first bytes must match its type and its size the server's limit (`capabilities.attachments`); it answers `201` with the attachment to send in a feedback's or a comment's `attachments` (at most 6 per message).",
+        "parameters": [
+          {
+            "name": "projectName",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 191
+            },
+            "description": "Media route only: the project the file is attached in."
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "default": "attachment",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "description": "Media route only: the file's name, for display."
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -200,12 +225,54 @@
                   }
                 ]
               }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/jpeg"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/png"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/webp"
+              }
+            },
+            "image/gif": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "image/gif"
+              }
+            },
+            "video/mp4": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "video/mp4"
+              }
+            },
+            "video/webm": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "video/webm"
+              }
+            },
+            "video/quicktime": {
+              "schema": {
+                "type": "string",
+                "contentMediaType": "video/quicktime"
+              }
             }
           }
         },
         "responses": {
           "201": {
-            "description": "The feedback (fresh or replayed), or the comment.",
+            "description": "The feedback (fresh or replayed), the comment, or the uploaded attachment.",
             "headers": {
               "X-Siteping-Protocol": {
                 "$ref": "#/components/headers/Protocol"
@@ -220,6 +287,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/Comment"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Attachment"
                     }
                   ]
                 }
@@ -281,7 +351,7 @@
             "$ref": "#/components/responses/InternalServerError"
           },
           "501": {
-            "description": "Comment: the store behind the endpoint keeps no comments.",
+            "description": "Comment: the store behind the endpoint keeps no comments. Upload: the handler has no media storage.",
             "headers": {
               "X-Siteping-Protocol": {
                 "$ref": "#/components/headers/Protocol"
@@ -806,6 +876,56 @@
                 "type": "null"
               }
             ]
+          },
+          "attachments": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "format": "uri"
+                },
+                "mimeType": {
+                  "type": "string",
+                  "enum": [
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "image/gif",
+                    "video/mp4",
+                    "video/webm",
+                    "video/quicktime"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "video"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "size": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "url",
+                "mimeType",
+                "kind",
+                "name",
+                "size"
+              ]
+            }
           }
         },
         "required": [
@@ -836,7 +956,6 @@
           },
           "body": {
             "type": "string",
-            "minLength": 1,
             "maxLength": 5000
           },
           "authorName": {
@@ -871,6 +990,56 @@
             "minLength": 1,
             "maxLength": 191,
             "pattern": "^[a-zA-Z0-9_-]+$"
+          },
+          "attachments": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "maxLength": 2000,
+                  "format": "uri"
+                },
+                "mimeType": {
+                  "type": "string",
+                  "enum": [
+                    "image/jpeg",
+                    "image/png",
+                    "image/webp",
+                    "image/gif",
+                    "video/mp4",
+                    "video/webm",
+                    "video/quicktime"
+                  ]
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "image",
+                    "video"
+                  ]
+                },
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 200
+                },
+                "size": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "url",
+                "mimeType",
+                "kind",
+                "name",
+                "size"
+              ]
+            }
           }
         },
         "required": [
@@ -1081,6 +1250,12 @@
               }
             ]
           },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            }
+          },
           "permissions": {
             "$ref": "#/components/schemas/FeedbackPermissions"
           }
@@ -1239,6 +1414,12 @@
             "type": "string",
             "format": "date-time"
           },
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Attachment"
+            }
+          },
           "permissions": {
             "$ref": "#/components/schemas/CommentPermissions"
           }
@@ -1263,6 +1444,93 @@
         },
         "required": [
           "canDelete"
+        ]
+      },
+      "Attachment": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2000,
+            "format": "uri"
+          },
+          "mimeType": {
+            "type": "string",
+            "enum": [
+              "image/jpeg",
+              "image/png",
+              "image/webp",
+              "image/gif",
+              "video/mp4",
+              "video/webm",
+              "video/quicktime"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "image",
+              "video"
+            ]
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "size": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "url",
+          "mimeType",
+          "kind",
+          "name",
+          "size"
+        ]
+      },
+      "AttachmentCapabilities": {
+        "type": "object",
+        "properties": {
+          "mimeTypes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "image/jpeg",
+                "image/png",
+                "image/webp",
+                "image/gif",
+                "video/mp4",
+                "video/webm",
+                "video/quicktime"
+              ]
+            }
+          },
+          "maxImageBytes": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "maxVideoBytes": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          },
+          "maxPerMessage": {
+            "type": "integer",
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "mimeTypes",
+          "maxImageBytes",
+          "maxVideoBytes",
+          "maxPerMessage"
         ]
       },
       "ScreenshotRegion": {
@@ -1428,11 +1696,22 @@
           },
           "deleteComments": {
             "type": "boolean"
+          },
+          "attachments": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AttachmentCapabilities"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "comments",
-          "deleteComments"
+          "deleteComments",
+          "attachments"
         ]
       },
       "FeedbackListPermissions": {
@@ -1499,7 +1778,7 @@
     },
     "responses": {
       "BadRequest": {
-        "description": "The body is not JSON, failed validation (the first issues, as `errors`), or holds too many annotations.",
+        "description": "The body is not JSON, failed validation (the first issues, as `errors`), holds too many annotations, or carries an attachment this server did not store; an upload that is empty.",
         "headers": {
           "X-Siteping-Protocol": {
             "$ref": "#/components/headers/Protocol"
@@ -1551,7 +1830,7 @@
         }
       },
       "PayloadTooLarge": {
-        "description": "The body is over `maxBodyBytes` (4 MiB by default).",
+        "description": "The body is over `maxBodyBytes` (4 MiB by default); an upload, over the limit of its kind.",
         "headers": {
           "X-Siteping-Protocol": {
             "$ref": "#/components/headers/Protocol"
@@ -1566,7 +1845,7 @@
         }
       },
       "UnsupportedMediaType": {
-        "description": "Under `access`, a mutation without `Content-Type: application/json`.",
+        "description": "Under `access`, a mutation without `Content-Type: application/json` (or, on POST, an attachment type); an upload of a type the server does not take, or whose bytes do not match its type.",
         "headers": {
           "X-Siteping-Protocol": {
             "$ref": "#/components/headers/Protocol"

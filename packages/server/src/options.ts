@@ -1,8 +1,10 @@
 import type {
+  AttachmentMimeType,
   CommentPayload,
   CommentRecord,
   FeedbackCreateInput,
   FeedbackRecord,
+  MediaStorage,
   SitepingLogger,
   SitepingStore,
 } from "@siteping/core";
@@ -12,7 +14,15 @@ import type { WebhookConfig } from "./webhooks.js";
 export type SitepingHttpMethod = "GET" | "POST" | "PATCH" | "DELETE" | "OPTIONS";
 
 /** What a request does, as `SitepingAccessControl.authorize` sees it. */
-export type SitepingAction = "create" | "list" | "update" | "delete" | "deleteAll" | "createComment" | "deleteComment";
+export type SitepingAction =
+  | "create"
+  | "list"
+  | "update"
+  | "delete"
+  | "deleteAll"
+  | "createComment"
+  | "deleteComment"
+  | "uploadMedia";
 
 /** The request being served, and who sent it. */
 export interface SitepingRequestContext<Principal> {
@@ -150,6 +160,29 @@ export interface SitepingLifecycleHooks<Principal> {
   onCommentCreated?(comment: SitepingCreatedComment, context: SitepingRequestContext<Principal>): void | Promise<void>;
 }
 
+/**
+ * Image and video attachments — what `createSitepingHandler` accepts on its
+ * media route and lets feedbacks and replies carry.
+ *
+ * The route is a `POST` to the endpoint whose body is the file itself, its
+ * `Content-Type` an accepted type, with `?projectName=<project>&name=<file
+ * name>`. The handler checks the type against the file's first bytes and the
+ * size against the limits, asks the access policy (`action: "uploadMedia"`),
+ * stores it through `storage` and answers `201` with the `MediaAttachment`
+ * to send with the message. A message's attachments must then be ones this
+ * storage `owns`.
+ */
+export interface SitepingMediaOptions {
+  /** Where the files go — `createMediaStorage` from `@siteping/screenshot-storage`, or your own. */
+  storage: MediaStorage;
+  /** Accepted content types — every `ATTACHMENT_MIME_TYPES` entry by default. */
+  mimeTypes?: ReadonlyArray<AttachmentMimeType> | undefined;
+  /** Largest image accepted, in bytes — 10 MiB by default. */
+  maxImageBytes?: number | undefined;
+  /** Largest video accepted, in bytes — 100 MiB by default. */
+  maxVideoBytes?: number | undefined;
+}
+
 /** Options shared by both access policies. */
 export interface SitepingHandlerBaseOptions<Principal> {
   /** Persistence backend — any `SitepingStore` (Prisma, Drizzle, memory, your own). */
@@ -162,7 +195,13 @@ export interface SitepingHandlerBaseOptions<Principal> {
    */
   allowedOrigins?: ReadonlyArray<string> | undefined;
   /**
-   * Largest request body accepted, in bytes — 4 MiB by default, twice the
+   * Image and video attachments on feedbacks and replies — see
+   * `SitepingMediaOptions`. Without it, the media route answers `501` and a
+   * message carrying attachments `400`.
+   */
+  media?: SitepingMediaOptions | undefined;
+  /**
+   * Largest JSON request body accepted, in bytes — 4 MiB by default, twice the
    * largest submission the validation accepts. A longer body answers 413:
    * refused on its `Content-Length`, or once that many bytes have streamed
    * in, before any of it is parsed.

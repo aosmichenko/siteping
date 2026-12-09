@@ -165,6 +165,19 @@ export const fr: Translations = {
   "comments.full": "Ce fil est complet.",
   "comments.team": "Équipe",
 
+  // Attachments
+  "attachments.label": "Pièces jointes",
+  "attachments.add": "Joindre",
+  "attachments.addAria": "Joindre des images ou des vidéos",
+  "attachments.remove": "Retirer {name}",
+  "attachments.uploading": "Envoi…",
+  "attachments.failed": "Échec de l'envoi, cliquez pour réessayer",
+  "attachments.uploadFailed": "{name} n'a pas pu être envoyé. Cliquez dessus pour réessayer.",
+  "attachments.unsupported": "{name} : ce type de fichier ne peut pas être joint.",
+  "attachments.tooLarge": "{name} est trop volumineux (max {size}).",
+  "attachments.tooMany": "{count} fichiers maximum par message.",
+  "attachments.open": "Ouvrir {name}",
+
   // Keyboard shortcuts overlay
   "shortcuts.title": "Raccourcis clavier",
   "shortcuts.navigate": "Naviguer les feedbacks",

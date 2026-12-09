@@ -1094,7 +1094,13 @@ describe("webhook events — routing", () => {
     expect(deliveries()[0]).toEqual({
       url: "https://replies.example.com",
       event: "comment.created",
-      body: { ...sent, id: expect.any(String), authorRole: "client", createdAt: expect.any(String) },
+      body: {
+        ...sent,
+        id: expect.any(String),
+        authorRole: "client",
+        createdAt: expect.any(String),
+        attachments: [],
+      },
     });
   });
 

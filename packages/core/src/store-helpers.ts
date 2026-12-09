@@ -83,6 +83,7 @@ export function buildCommentRecord(
     authorRole: input.authorRole,
     clientId: input.clientId,
     createdAt: ctx.now ?? new Date(),
+    attachments: input.attachments ?? [],
   };
 }
 
@@ -122,6 +123,7 @@ export function buildFeedbackRecord(
     screenshotUrl: input.screenshotDataUrl ?? null,
     screenshotRegion: input.screenshotRegion ?? null,
     diagnostics: input.diagnostics ?? null,
+    attachments: input.attachments ?? [],
   };
 }
 

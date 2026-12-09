@@ -76,6 +76,18 @@ export const ko: Translations = {
   "comments.send": "보내기",
   "comments.delete": "답글 삭제",
   "comments.failed": "문제가 발생했습니다. 다시 시도하세요.",
+  // Attachments
+  "attachments.label": "첨부 파일",
+  "attachments.add": "첨부",
+  "attachments.addAria": "이미지 또는 동영상 첨부",
+  "attachments.remove": "{name} 제거",
+  "attachments.uploading": "업로드 중…",
+  "attachments.failed": "업로드 실패, 클릭하여 다시 시도",
+  "attachments.uploadFailed": "{name}을(를) 업로드하지 못했습니다. 클릭하여 다시 시도하세요.",
+  "attachments.unsupported": "{name}: 이 형식의 파일은 첨부할 수 없습니다.",
+  "attachments.tooLarge": "{name}이(가) 너무 큽니다(최대 {size}).",
+  "attachments.tooMany": "메시지당 최대 {count}개 파일까지 첨부할 수 있습니다.",
+  "attachments.open": "{name} 열기",
 
   // Footer hint bar
   "hints.navigate": "이동",

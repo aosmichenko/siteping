@@ -2,6 +2,7 @@ import { hasOwn, SitepingConfigError, type SitepingLogger } from "@siteping/core
 import { type AccessGate, createAccessGate, createApiKeyGate } from "./access.js";
 import { DEFAULT_MAX_BODY_BYTES } from "./constants.js";
 import { preflightResponse } from "./cors.js";
+import { resolveMedia } from "./media.js";
 import { createNotifier } from "./notify.js";
 import { createCommentOperation } from "./operations/create-comment.js";
 import { createFeedbackOperation } from "./operations/create-feedback.js";
@@ -9,6 +10,7 @@ import { deleteCommentOperation } from "./operations/delete-comment.js";
 import { deleteFeedbackOperation } from "./operations/delete-feedback.js";
 import { listFeedbacksOperation } from "./operations/list-feedbacks.js";
 import { updateFeedbackOperation } from "./operations/update-feedback.js";
+import { uploadMediaOperation } from "./operations/upload-media.js";
 import type {
   SitepingAccessHandlerOptions,
   SitepingApiKeyHandlerOptions,
@@ -66,6 +68,9 @@ function routeByBody<Principal>(
   };
 }
 
+/** A body that is a file rather than JSON: the media route's. */
+const FILE_CONTENT_TYPE = /^\s*(image|video)\//i;
+
 /**
  * Create the SitePing HTTP API over any `SitepingStore`, using only the Fetch
  * API (`Request` → `Response`): one handler per method, to mount in Next.js
@@ -121,6 +126,7 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
     logger: customLogger,
     describeError,
     maxBodyBytes = DEFAULT_MAX_BODY_BYTES,
+    media: mediaOptions,
   } = options as SitepingHandlerBaseOptions<Principal>;
   if (!store) {
     throw new SitepingConfigError("CONFIG_STORE_MISSING", "[siteping] createSitepingHandler requires a `store`.");
@@ -141,6 +147,8 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
         "Without it, a caller authorized for one project could PATCH or DELETE another project's feedback by id.",
     );
   }
+
+  const media = resolveMedia(mediaOptions);
 
   // The `apiKey` policy never resolves a principal: its scopes carry `null`.
   const gate = options.access
@@ -169,30 +177,40 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
     );
   }
   const notify = createNotifier(webhookList, waitUntil, pipeline);
+  const postJson = routeByBody(
+    pipeline,
+    "POST",
+    "feedbackId",
+    createCommentOperation({
+      store,
+      pipeline,
+      notify,
+      media,
+      beforeComment,
+      onCommentCreated: hooks.onCommentCreated?.bind(hooks),
+    }),
+    createFeedbackOperation({
+      store,
+      pipeline,
+      notify,
+      media,
+      beforeCreate,
+      // Bound so hooks written as class methods keep their `this`.
+      onCreated: hooks.onCreated?.bind(hooks),
+    }),
+  );
+  const uploadMedia = uploadMediaOperation({ media, pipeline });
 
   return {
     OPTIONS: (request: Request): Response => preflightResponse(request, allowedOrigins),
-    POST: routeByBody(
-      pipeline,
-      "POST",
-      "feedbackId",
-      createCommentOperation({
-        store,
-        pipeline,
-        notify,
-        beforeComment,
-        onCommentCreated: hooks.onCommentCreated?.bind(hooks),
-      }),
-      createFeedbackOperation({
-        store,
-        pipeline,
-        notify,
-        beforeCreate,
-        // Bound so hooks written as class methods keep their `this`.
-        onCreated: hooks.onCreated?.bind(hooks),
-      }),
-    ),
-    GET: listFeedbacksOperation({ store, pipeline }),
+    // An image or a video body is an upload; anything else is JSON — a
+    // feedback, or a comment when it names a `feedbackId`.
+    POST: async (request: Request): Promise<Response> => {
+      if (!FILE_CONTENT_TYPE.test(request.headers.get("Content-Type") ?? "")) return postJson(request);
+      const entry = await pipeline.enter(request, "POST");
+      return entry.ok ? uploadMedia(entry.value) : entry.response;
+    },
+    GET: listFeedbacksOperation({ store, pipeline, media }),
     PATCH: updateFeedbackOperation({ store, pipeline, notify, onUpdated: hooks.onUpdated?.bind(hooks) }),
     DELETE: routeByBody(
       pipeline,

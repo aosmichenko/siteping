@@ -77,6 +77,18 @@ export interface Translations {
   "comments.send": string;
   "comments.delete": string;
   "comments.failed": string;
+  // Attachments — images and videos on a feedback or a reply
+  "attachments.label": string;
+  "attachments.add": string;
+  "attachments.addAria": string;
+  "attachments.remove": string;
+  "attachments.uploading": string;
+  "attachments.failed": string;
+  "attachments.uploadFailed": string;
+  "attachments.unsupported": string;
+  "attachments.tooLarge": string;
+  "attachments.tooMany": string;
+  "attachments.open": string;
 
   // Footer hint bar
   "hints.navigate": string;

@@ -166,6 +166,19 @@ export const pt: Translations = {
   "comments.full": "Esta conversa está cheia.",
   "comments.team": "Equipe",
 
+  // Attachments
+  "attachments.label": "Anexos",
+  "attachments.add": "Anexar",
+  "attachments.addAria": "Anexar imagens ou vídeos",
+  "attachments.remove": "Remover {name}",
+  "attachments.uploading": "Enviando…",
+  "attachments.failed": "Falha no envio, clique para tentar de novo",
+  "attachments.uploadFailed": "Não foi possível enviar {name}. Clique nele para tentar de novo.",
+  "attachments.unsupported": "{name}: este tipo de arquivo não pode ser anexado.",
+  "attachments.tooLarge": "{name} é grande demais (máx. {size}).",
+  "attachments.tooMany": "No máximo {count} arquivos por mensagem.",
+  "attachments.open": "Abrir {name}",
+
   // Keyboard shortcuts overlay
   "shortcuts.title": "Atalhos de teclado",
   "shortcuts.navigate": "Navegar feedbacks",

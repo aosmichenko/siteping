@@ -2,6 +2,7 @@ import {
   canonicalizeLocale,
   type DiagnosticsSnapshot,
   type FeedbackPayload,
+  type FeedbackResponseList,
   IDENTITY_FIELD_MAX_LENGTH,
   isClosedStatus,
   isValidEmail,
@@ -528,6 +529,18 @@ export function launch(config: SitepingConfig): SitepingInstance {
     focusTracker.getLastPageFocus(),
   );
 
+  /**
+   * Offer attachments in the feedback form when the server advertises them
+   * (`capabilities.attachments`) and the client can upload (HTTP mode). The
+   * panel's reply box reads the same capability from its own lists.
+   */
+  const offerAttachments = (capabilities: FeedbackResponseList["capabilities"]): void => {
+    const accepted = capabilities?.attachments;
+    const upload = client.uploadAttachment?.bind(client);
+    if (!accepted || !upload || accepted.mimeTypes.length === 0) return;
+    annotator.setAttachmentSource({ capabilities: accepted, upload });
+  };
+
   let onContextMenu: ((e: MouseEvent) => void) | null = null;
   if (config.enableRightClickComment) {
     onContextMenu = (e: MouseEvent) => {
@@ -598,7 +611,7 @@ export function launch(config: SitepingConfig): SitepingInstance {
     }
     submitting = true;
     try {
-      const { annotation, type, message, clientId, screenshotDataUrl, screenshotRegion } = data;
+      const { annotation, type, message, clientId, screenshotDataUrl, screenshotRegion, attachments } = data;
 
       const identity = await resolveIdentity(true);
       if (!identity) {
@@ -644,6 +657,8 @@ export function launch(config: SitepingConfig): SitepingInstance {
         screenshotDataUrl: screenshotDataUrl ?? null,
         screenshotRegion: screenshotRegion ?? null,
         diagnostics,
+        // Only when there are some: a server that predates them needs none.
+        ...(attachments && attachments.length > 0 ? { attachments } : {}),
       };
 
       try {
@@ -692,8 +707,11 @@ export function launch(config: SitepingConfig): SitepingInstance {
   // this `Promise.all`, a fast HTTP response could outrun a slow locale chunk
   // and freeze marker labels in the English fallback for non-English locales.
   Promise.all([client.getFeedbacks(config.projectName, initialOptions), localeReady])
-    .then(([{ feedbacks }]) => {
-      if (destroyed || markerGeneration !== initialLoadGeneration) return;
+    .then(([{ feedbacks, capabilities }]) => {
+      if (destroyed) return;
+      // The server takes files: offer them in the feedback form.
+      offerAttachments(capabilities);
+      if (markerGeneration !== initialLoadGeneration) return;
       // Defensive client-side filter — backend may not yet support the `url` query.
       markers.render(pageMarkers(feedbacks, initialScope, markerFilter));
       // Apply deeplink focus once markers exist. Failures here are

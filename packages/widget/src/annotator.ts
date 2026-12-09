@@ -1,4 +1,11 @@
-import { type AnnotationPayload, type FeedbackType, newClientId, type ScreenshotRegion } from "@siteping/core";
+import {
+  type AnnotationPayload,
+  type FeedbackType,
+  type MediaAttachment,
+  newClientId,
+  type ScreenshotRegion,
+} from "@siteping/core";
+import type { AttachmentSource } from "./attachment-tray.js";
 import { EASE_OUT, INSTANT_ANNOTATION_SIZE, Z_INDEX_MAX } from "./constants.js";
 import { deepElementFromPoint, findAnchorElement, generateAnchor, rectToPercentages } from "./dom/anchor.js";
 import { el, focusRing, pressable, setText } from "./dom-utils.js";
@@ -73,6 +80,8 @@ export interface AnnotationComplete {
    * `screenshotDataUrl` is null.
    */
   screenshotRegion?: ScreenshotRegion | null | undefined;
+  /** Images and videos the visitor attached, already uploaded. */
+  attachments?: MediaAttachment[] | undefined;
 }
 
 /**
@@ -122,6 +131,8 @@ export class Annotator {
   private popup: Popup;
   /** The palette changed mid-session: rebuild the popup once the session ends. */
   private stalePopup = false;
+  /** Where the form's attachments upload — kept across popup rebuilds. */
+  private attachmentSource: AttachmentSource | null = null;
   private savedOverflow = "";
   private preActiveFocusElement: Element | null = null;
   /**
@@ -187,6 +198,13 @@ export class Annotator {
     if (this.stalePopup) return;
     this.popup.destroy();
     this.popup = new Popup(this.colors, this.t);
+    if (this.attachmentSource) this.popup.setAttachmentSource(this.attachmentSource);
+  }
+
+  /** Offer attachments in the feedback form — `null` stops offering them. */
+  setAttachmentSource(source: AttachmentSource | null): void {
+    this.attachmentSource = source;
+    this.popup.setAttachmentSource(source);
   }
 
   /**
@@ -822,7 +840,7 @@ export class Annotator {
    */
   private async runSubmission(
     annotation: AnnotationPayload,
-    formResult: { type: FeedbackType; message: string },
+    formResult: { type: FeedbackType; message: string; attachments: MediaAttachment[] },
     rectBounds: DOMRect,
     session: PopupSession,
   ): Promise<void> {
@@ -881,6 +899,7 @@ export class Annotator {
         annotation,
         type: formResult.type,
         message: formResult.message,
+        attachments: formResult.attachments,
         clientId: session.clientId,
         screenshotDataUrl: capture?.dataUrl ?? null,
         screenshotRegion: capture?.region ?? null,

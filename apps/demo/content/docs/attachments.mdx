@@ -1,0 +1,109 @@
+---
+title: Attachments
+description: Images and videos on a feedback and on every reply of its thread — uploaded to your own storage, checked by the server, shown in the widget and the dashboard.
+---
+
+A feedback message and each reply in its [thread](/docs/comments) can carry images and videos next to their text: a screenshot of the broken layout, a phone recording of the checkout bug. The files go to a storage you choose (an S3-compatible bucket, the filesystem, a database table); the messages only keep their URLs.
+
+Attachments are off until you give the server a media storage. Clients learn it from the list response (`capabilities.attachments`) and only then offer to attach.
+
+## Turning them on
+
+```ts
+// app/api/siteping/route.ts
+import { createSitepingHandler } from "@siteping/server";
+import { createMediaStorage } from "@siteping/screenshot-storage";
+import { createS3ObjectStore } from "@siteping/screenshot-storage/s3";
+
+const objects = createS3ObjectStore({
+  /* bucket, region, credentials, publicBaseUrl… */
+  timeoutMs: 120_000, // a video takes longer than the 5 s default
+});
+
+export const { GET, POST, PATCH, DELETE, OPTIONS } = createSitepingHandler({
+  store,
+  apiKey: process.env.SITEPING_API_KEY,
+  media: { storage: createMediaStorage(objects) },
+});
+```
+
+A backend without its own public URL (filesystem, database, memory) is served by `createMediaServeHandler`, on the path its `publicBaseUrl` points at:
+
+```ts
+// app/api/siteping/media/[key]/route.ts
+import { createMediaServeHandler } from "@siteping/screenshot-storage";
+import { objects } from "@/lib/siteping-media"; // the filesystem store given to createMediaStorage
+
+export const { GET, HEAD } = createMediaServeHandler(objects);
+```
+
+It answers byte ranges (`206 Partial Content`): Safari plays a `<video>` only from a server that does. Every response is sandboxed (`Content-Security-Policy`, `nosniff`), and only the attachment types are served inline.
+
+### `media` options
+
+| Option | Default | |
+|---|---|---|
+| `storage` | (required) | A `MediaStorage`: `createMediaStorage(objectStore)`, or your own `{ upload, owns, delete? }` |
+| `mimeTypes` | every type below | The types accepted, a subset of `ATTACHMENT_MIME_TYPES` |
+| `maxImageBytes` | 10 MiB | Largest image |
+| `maxVideoBytes` | 100 MiB | Largest video |
+
+Types: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` and `video/quicktime` (iPhone and macOS recordings). SVG is never accepted: opened directly, it runs scripts with the origin that serves it. A message carries at most 6 attachments (`MAX_ATTACHMENTS_PER_MESSAGE`).
+
+Large uploads also meet your platform's limits: a serverless function's request body cap (4.5 MB on Vercel) applies to the media route too. Self-host the endpoint, or raise the cap, for videos.
+
+## In the widget and the dashboard
+
+- **The feedback form** gets an **Attach** button once the server advertises attachments. Files upload as soon as they are picked (a tile per file, with its progress); Send waits for the uploads still running. Drop files on the form, or paste a screenshot into the text field. A feedback still needs its text.
+- **The reply box** of the panel's detail view and of the dashboard's drawer does the same. A reply may be files alone.
+- **Showing them**: images as thumbnails that open full size, videos as players, under the message they came with. Only `https` URLs (or plain `http` on `localhost`) are loaded.
+- A file of a type the server does not take, or over its limit, is refused on the spot with the reason; a failed upload retries on a click on its tile.
+- In [`store` mode](/docs/adapters/localstorage) there is nothing to upload to: no Attach button.
+- Headless: `useSitepingInbox` returns `attachments` (what a reply may carry, or `null`), `uploadAttachment(file, options)` and `addComment(id, body, clientId?, attachments?)`. A custom source opts in with `uploadAttachment`.
+
+## What an attachment holds
+
+| Field | Type | Notes |
+|---|---|---|
+| `url` | `string` | Where the file is served — a URL the server's media storage owns |
+| `mimeType` | `string` | One of the types above, checked against the file's first bytes |
+| `kind` | `"image" \| "video"` | Follows from `mimeType` (stamped by the server) |
+| `name` | `string` | The file name, 1 to 200 characters, for display |
+| `size` | `number` | Bytes |
+
+Feedbacks and comments carry `attachments`, a list in the order they were attached: `[]` when there are none. The stores keep it in an `attachments` JSON column on both tables — run `npx @siteping/cli sync` (Prisma), or add the column with a migration (Drizzle: `jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, `text NOT NULL DEFAULT '[]'` on SQLite).
+
+## HTTP API
+
+The upload is a `POST` to the same endpoint whose body is the file itself, its type the `Content-Type`, with the project and the file name in the query:
+
+```http
+POST /api/siteping?projectName=my-project&name=checkout.mp4
+Content-Type: video/mp4
+
+<the file's bytes>
+```
+
+It answers `201` with the attachment, which the client then sends in a feedback's or a comment's `attachments`:
+
+```json
+{ "url": "https://media.example.com/siteping-media-3f9c….mp4", "mimeType": "video/mp4", "kind": "video", "name": "checkout.mp4", "size": 7340032 }
+```
+
+| Status | When |
+|---|---|
+| `400` | No `projectName`, or an empty file |
+| `413` | Over the limit of its kind — refused on its `Content-Length` before any byte is read |
+| `415` | A type the server does not take, or bytes that are not what the type says (an HTML page labelled `video/mp4`) |
+| `501` | No media storage |
+
+The access policy is asked with `action: "uploadMedia"` and the project. Under the `apiKey` policy the upload is a `POST`, public like feedback submissions.
+
+A feedback or a comment whose `attachments` name a URL the media storage does not own is refused with `400`: a message can never point viewers at another host. A reply with attachments may have an empty `body`.
+
+Servers that take attachments speak [protocol](/docs/versioning) 2.
+
+## Limits
+
+- Deleting a feedback or a reply does not delete its files from the storage yet. Keys are random and unguessable; sweep the bucket by age if you need the space back.
+- Files are not resized nor transcoded: what the reviewer picked is what the team gets.

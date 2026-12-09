@@ -16,7 +16,19 @@ Runtime exports (ESM and CJS):
 Types:
 
 ```ts
+export interface AttachmentCapabilities {
+    maxImageBytes: number;
+    maxPerMessage: number;
+    maxVideoBytes: number;
+    mimeTypes: AttachmentMimeType[];
+}
+
+export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
+
+export type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
+
 export interface CommentCreateInput {
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     authorRole: CommentAuthorRole;
@@ -35,6 +47,7 @@ export interface CommentPayload extends CommentCreateInput {
 }
 
 export interface CommentRecord {
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     authorRole: CommentAuthorRole;
@@ -74,6 +87,7 @@ export interface DiscordWebhookPayload {
 
 export interface FeedbackCreateInput {
     annotations: AnnotationCreateInput[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -111,6 +125,7 @@ export interface FeedbackPermissions {
 
 export interface FeedbackRecord {
     annotations: AnnotationRecord[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -176,7 +191,26 @@ export interface GetQueryInput {
     urlPattern?: string | undefined;
 }
 
-export const SITEPING_PROTOCOL_VERSION = 1;
+export interface MediaAttachment {
+    kind: AttachmentKind;
+    mimeType: AttachmentMimeType;
+    name: string;
+    size: number;
+    url: string;
+}
+
+export interface MediaStorage {
+    delete?(url: string): Promise<void>;
+    owns(url: string): boolean;
+    upload(bytes: Uint8Array<ArrayBuffer>, context: {
+        mimeType: AttachmentMimeType;
+        projectName: string;
+    }): Promise<{
+        url: string;
+    }>;
+}
+
+export const SITEPING_PROTOCOL_VERSION = 2;
 
 export interface ScreenshotRegion {
     hPct: number;
@@ -200,7 +234,7 @@ export interface SitepingAccessHandlerOptions<Principal extends SitepingPrincipa
     requireAuthForDestructive?: never;
 }
 
-export type SitepingAction = "create" | "createComment" | "delete" | "deleteAll" | "deleteComment" | "list" | "update";
+export type SitepingAction = "create" | "createComment" | "delete" | "deleteAll" | "deleteComment" | "list" | "update" | "uploadMedia";
 
 export interface SitepingApiKeyHandlerOptions extends SitepingHandlerBaseOptions<null> {
     access?: never;
@@ -219,11 +253,12 @@ export interface SitepingAuthorizationContext<Principal> extends SitepingRequest
 }
 
 export interface SitepingCapabilities {
+    attachments?: AttachmentCapabilities | null | undefined;
     comments: boolean;
     deleteComments?: boolean | undefined;
 }
 
-export type SitepingConfigErrorCode = "CONFIG_API_KEY_REQUIRED" | "CONFIG_MAX_BODY_BYTES_INVALID" | "CONFIG_OWNERSHIP_CHECK_MISSING" | "CONFIG_STORE_MISSING" | "CONFIG_WEBHOOK_TIMEOUT_INVALID";
+export type SitepingConfigErrorCode = "CONFIG_API_KEY_REQUIRED" | "CONFIG_MAX_BODY_BYTES_INVALID" | "CONFIG_MEDIA_INVALID" | "CONFIG_OWNERSHIP_CHECK_MISSING" | "CONFIG_STORE_MISSING" | "CONFIG_WEBHOOK_TIMEOUT_INVALID";
 
 export interface SitepingCreatedComment extends CommentRecord {
     projectName: string;
@@ -254,6 +289,7 @@ export interface SitepingHandlerBaseOptions<Principal> {
     hooks?: SitepingLifecycleHooks<Principal>;
     logger?: SitepingLogger | undefined;
     maxBodyBytes?: number | undefined;
+    media?: SitepingMediaOptions | undefined;
     presentFeedback?(feedback: FeedbackRecord, context: SitepingRequestContext<Principal>): FeedbackRecord;
     store: SitepingStore;
     waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
@@ -275,6 +311,13 @@ export interface SitepingLifecycleHooks<Principal> {
 export interface SitepingLogger {
     error(message: string, context: Record<string, unknown>): Promise<void> | void;
     warn?(message: string, context: Record<string, unknown>): Promise<void> | void;
+}
+
+export interface SitepingMediaOptions {
+    maxImageBytes?: number | undefined;
+    maxVideoBytes?: number | undefined;
+    mimeTypes?: ReadonlyArray<AttachmentMimeType> | undefined;
+    storage: MediaStorage;
 }
 
 export type SitepingPrincipal = number | object | string;
@@ -360,6 +403,21 @@ export function isSitepingConfigError(error: unknown): error is SitepingConfigEr
 Referenced, not exported:
 
 ```ts
+const ATTACHMENT_KINDS: readonly [
+    "image",
+    "video"
+];
+
+const ATTACHMENT_MIME_TYPES: readonly [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "video/mp4",
+    "video/webm",
+    "video/quicktime"
+];
+
 interface AnnotationCreateInput {
     anchorKey?: null | string | undefined;
     cssSelector: string;

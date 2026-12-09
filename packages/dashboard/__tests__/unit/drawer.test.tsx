@@ -76,7 +76,7 @@ describe("Drawer — discussion thread", () => {
     });
     await act(async () => container.querySelector<HTMLButtonElement>(".spd-thread-composer button")?.click());
 
-    expect(onAddComment).toHaveBeenCalledWith(record.id, "On it", expect.any(String));
+    expect(onAddComment).toHaveBeenCalledWith(record.id, "On it", expect.any(String), []);
   });
 
   it("offers deletion only when the inbox can delete replies", () => {

@@ -17,6 +17,7 @@ import {
   type SitepingPanelActionFeedback,
   type SitepingPanelButtonAction,
 } from "@siteping/core";
+import { buildAttachmentGallery } from "./attachment-gallery.js";
 import { el, hasFocusWithin, parseSvg, setInert, setText } from "./dom-utils.js";
 import { getStatusLabel, getTypeLabel, type TFunction, tWithParams } from "./i18n/index.js";
 import { ICON_USER } from "./icons.js";
@@ -271,6 +272,9 @@ export class DetailView {
     const messageBlock = el("div", { class: "sp-detail-message" });
     setText(messageBlock, feedback.message);
     messageSection.appendChild(messageBlock);
+    // The images and videos sent with it, right under its text.
+    const gallery = buildAttachmentGallery(feedback.attachments, this.t);
+    if (gallery) messageSection.appendChild(gallery);
     // The discussion thread reads on from the message it answers.
     const thread = this.callbacks.buildThread?.(feedback);
     if (thread) messageSection.appendChild(thread);

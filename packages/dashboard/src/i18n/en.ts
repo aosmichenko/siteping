@@ -76,6 +76,18 @@ export const en: Translations = {
   "comments.send": "Send",
   "comments.delete": "Delete reply",
   "comments.failed": "Something went wrong. Try again.",
+  // Attachments
+  "attachments.label": "Attachments",
+  "attachments.add": "Attach",
+  "attachments.addAria": "Attach images or videos",
+  "attachments.remove": "Remove {name}",
+  "attachments.uploading": "Uploading…",
+  "attachments.failed": "Upload failed, click to retry",
+  "attachments.uploadFailed": "{name} could not be uploaded. Click it to retry.",
+  "attachments.unsupported": "{name}: this file type can't be attached.",
+  "attachments.tooLarge": "{name} is too large (max {size}).",
+  "attachments.tooMany": "Up to {count} files per message.",
+  "attachments.open": "Open {name}",
 
   // Footer hint bar
   "hints.navigate": "navigate",

@@ -538,7 +538,7 @@ describe("syncPrismaModels", () => {
       writeFileSync(schemaPath, source);
 
       const message =
-        "SQL Server is not supported: Prisma's SQL Server connector has no Json type, which SitepingFeedback.screenshotRegion and SitepingFeedback.diagnostics use.";
+        "SQL Server is not supported: Prisma's SQL Server connector has no Json type, which SitepingFeedback.screenshotRegion, SitepingFeedback.diagnostics, SitepingFeedback.attachments and SitepingComment.attachments use.";
       expect(() => syncPrismaModels(schemaPath)).toThrow(message);
       expect(() => diffPrismaSchema(schemaPath)).toThrow(message);
       expect(readFileSync(schemaPath, "utf-8")).toBe(source);
@@ -679,11 +679,14 @@ describe("syncPrismaModels", () => {
         widened("SitepingFeedback", "userAgent"),
         widened("SitepingFeedback", "authorName"),
         widened("SitepingFeedback", "authorEmail"),
+        // Written before attachments: their columns come with the upgrade.
+        { model: "SitepingFeedback", field: "attachments", action: "added", detail: "Json?" },
         widened("SitepingFeedback", "@@index([projectName, url])", "url → url(length: 191)"),
         widened("SitepingAnnotation", "fingerprint"),
         widened("SitepingAnnotation", "anchorKey"),
         widened("SitepingComment", "authorName"),
         widened("SitepingComment", "authorEmail"),
+        { model: "SitepingComment", field: "attachments", action: "added", detail: "Json?" },
       ]);
       // The same schema a fresh sync writes, with nothing left to change.
       const upgraded = readFileSync(schemaPath, "utf-8");

@@ -9,12 +9,13 @@ import {
   type FeedbackResponseList,
   type FeedbackStatus,
   feedbackQueryToSearchParams,
+  type MediaAttachment,
   networkErrorFromException,
   type SitepingStore,
   toFeedbackUpdate,
   withSearchParams,
 } from "@siteping/core";
-import type { EndpointSourceOptions, InboxRecord, InboxSource } from "./types.js";
+import type { EndpointSourceOptions, InboxRecord, InboxSource, InboxUploadOptions } from "./types.js";
 
 // ---------------------------------------------------------------------------
 // Date revival — API responses carry ISO strings, the inbox works with Dates
@@ -46,6 +47,52 @@ function reviveComment(response: CommentResponse): CommentRecord {
 /** Parse a JSON body and assert its TypeScript shape — server-side Zod is the source of truth. */
 async function parseJsonAs<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
+}
+
+/** `POST` a file through `XMLHttpRequest`, the one browser API that reports upload progress. */
+function uploadWithProgress(
+  url: string,
+  file: File,
+  headers: Record<string, string>,
+  { onProgress, signal }: InboxUploadOptions,
+  label: string,
+): Promise<MediaAttachment> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    const onAbort = (): void => xhr.abort();
+    const settle = (): void => signal?.removeEventListener("abort", onAbort);
+    xhr.open("POST", url);
+    for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
+    xhr.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total);
+    });
+    xhr.addEventListener("load", () => {
+      settle();
+      if (xhr.status >= 200 && xhr.status < 300) {
+        try {
+          resolve(JSON.parse(xhr.responseText) as MediaAttachment);
+        } catch (error) {
+          reject(networkErrorFromException(error, label));
+        }
+        return;
+      }
+      errorFromResponse(new Response(xhr.responseText || null, { status: xhr.status }), label).then(reject, reject);
+    });
+    xhr.addEventListener("error", () => {
+      settle();
+      reject(networkErrorFromException(new Error("network error"), label));
+    });
+    xhr.addEventListener("abort", () => {
+      settle();
+      reject(networkErrorFromException(new Error("aborted"), label));
+    });
+    if (signal?.aborted) {
+      reject(networkErrorFromException(new Error("aborted"), label));
+      return;
+    }
+    signal?.addEventListener("abort", onAbort);
+    xhr.send(file);
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -113,6 +160,7 @@ export function createEndpointSource(options: EndpointSourceOptions): InboxSourc
         capabilities: {
           comments: body.capabilities?.comments === true,
           deleteComments: body.capabilities?.deleteComments === true,
+          attachments: body.capabilities?.attachments ?? null,
         },
       };
     },
@@ -143,6 +191,32 @@ export function createEndpointSource(options: EndpointSourceOptions): InboxSourc
         body: JSON.stringify({ ...input, projectName, feedbackId }),
       });
       return reviveComment(await parseJsonAs<CommentResponse>(response));
+    },
+
+    // A file is the body of its POST, its type the `Content-Type`.
+    async uploadAttachment(file: File, projectName: string, options: InboxUploadOptions): Promise<MediaAttachment> {
+      const label = "Failed to upload attachment";
+      const url = withSearchParams(
+        endpoint,
+        new URLSearchParams({ projectName, name: file.name.slice(0, 200) || "attachment" }),
+      );
+      const fileHeaders = Object.fromEntries(
+        Object.entries(await buildHeaders(false)).filter(([name]) => name.toLowerCase() !== "content-type"),
+      );
+      fileHeaders["Content-Type"] = options.mimeType;
+      // `XMLHttpRequest` reports upload progress; a custom `fetchFn` (auth,
+      // tracing) is honoured over it.
+      if (fetchFn || typeof XMLHttpRequest === "undefined") {
+        const response = await request(label, url, {
+          method: "POST",
+          headers: fileHeaders,
+          body: file,
+          ...(options.signal ? { signal: options.signal } : {}),
+        });
+        options.onProgress?.(1);
+        return parseJsonAs<MediaAttachment>(response);
+      }
+      return uploadWithProgress(url, file, fileHeaders, options, label);
     },
 
     async removeComment(feedbackId: string, projectName: string, commentId: string): Promise<void> {

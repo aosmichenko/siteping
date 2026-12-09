@@ -323,7 +323,7 @@ describe("Popup", () => {
       expect(submitBtn.style.pointerEvents).toBe("auto");
       submitBtn.click();
 
-      expect(await promise).toEqual({ type: "other", message: "Some message" });
+      expect(await promise).toEqual({ type: "other", message: "Some message", attachments: [] });
     });
 
     it("resolves with type and message on submit", async () => {
@@ -341,7 +341,7 @@ describe("Popup", () => {
       submitBtn.click();
 
       const result = await promise;
-      expect(result).toEqual({ type: "bug", message: "Found a bug" });
+      expect(result).toEqual({ type: "bug", message: "Found a bug", attachments: [] });
     });
 
     it("trims message whitespace on submit", async () => {
@@ -375,7 +375,7 @@ describe("Popup", () => {
       textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, bubbles: true }));
 
       const result = await promise;
-      expect(result).toEqual({ type: "bug", message: "A bug" });
+      expect(result).toEqual({ type: "bug", message: "A bug", attachments: [] });
     });
 
     it("does not submit via Ctrl+Enter when form is incomplete", () => {
@@ -1091,7 +1091,7 @@ describe("Popup", () => {
       textarea.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", metaKey: true, bubbles: true }));
 
       const result = await promise;
-      expect(result).toEqual({ type: "bug", message: "Mac shortcut test" });
+      expect(result).toEqual({ type: "bug", message: "Mac shortcut test", attachments: [] });
     });
   });
 
@@ -1149,7 +1149,7 @@ describe("Popup", () => {
       await vi.waitFor(() => {
         expect(onSubmit).toHaveBeenCalledOnce();
       });
-      expect(onSubmit).toHaveBeenCalledWith({ type: "bug", message: "Found a bug" });
+      expect(onSubmit).toHaveBeenCalledWith({ type: "bug", message: "Found a bug", attachments: [] });
     });
 
     it("swaps the submit label for a spinner while onSubmit is pending", async () => {
@@ -1240,7 +1240,7 @@ describe("Popup", () => {
       getSubmitButton().click();
 
       const result = await promise;
-      expect(result).toEqual({ type: "bug", message: "Found a bug" });
+      expect(result).toEqual({ type: "bug", message: "Found a bug", attachments: [] });
     });
 
     it("restores the form for retry when onSubmit rejects", async () => {
@@ -1294,7 +1294,7 @@ describe("Popup", () => {
       submitBtn.click();
 
       const result = await promise;
-      expect(result).toEqual({ type: "bug", message: "Found a bug" });
+      expect(result).toEqual({ type: "bug", message: "Found a bug", attachments: [] });
       expect(onSubmit).toHaveBeenCalledTimes(2);
     });
 
@@ -1345,7 +1345,7 @@ describe("Popup", () => {
       getSubmitButton().click();
 
       const result = await promise;
-      expect(result).toEqual({ type: "bug", message: "Found a bug" });
+      expect(result).toEqual({ type: "bug", message: "Found a bug", attachments: [] });
     });
 
     it("destroy() while a submission is pending settles the show() promise and tears down", async () => {

@@ -9,13 +9,23 @@
  * - `@siteping/screenshot-storage/filesystem` — local disk (Node.js)
  * - `@siteping/screenshot-storage/memory` — development and tests
  *
+ * The same backends hold image and video attachments: wrap one with
+ * `createMediaStorage` for the server's `media` option, and serve it with
+ * `createMediaServeHandler` (byte ranges included, for video).
+ *
  * Or implement `ScreenshotObjectStore` for any other backend (Vercel Blob,
  * Supabase Storage, another ORM…). Backends without their own public
  * URL are served through `createScreenshotServeHandler`.
  */
-export type { ScreenshotStorage } from "@siteping/core";
+export type { MediaStorage, ScreenshotStorage } from "@siteping/core";
 export { InvalidScreenshotError, isInvalidScreenshotError } from "./core/data-url.js";
 export { isObjectStoreRequestError, ObjectStoreRequestError } from "./core/http.js";
+export {
+  createMediaServeHandler,
+  type MediaServeHandlerOptions,
+  type MediaServeRequestTarget,
+} from "./core/media-serve-handler.js";
+export { createMediaStorage, type MediaStorageOptions } from "./core/media-storage.js";
 export {
   isScreenshotUploadRejected,
   isScreenshotUploadRejectedError,

@@ -55,6 +55,12 @@ export const ERROR_MESSAGES = {
   tooManyAnnotations: `Too many annotations (max ${MAX_ANNOTATIONS_PER_FEEDBACK})`,
   valueTooLong: "A value is too long for this server's database",
   deletionAborted: "Deletion aborted: a linked resource could not be cleaned up",
+  mediaUnsupported: "Attachments are not supported by this server",
+  attachmentTypeUnsupported: "This file type cannot be attached",
+  attachmentSignatureMismatch: "The file's content does not match its type",
+  attachmentEmpty: "The file is empty",
+  attachmentTooLarge: "The file is too large",
+  attachmentNotOwned: "An attachment was not uploaded to this server",
   internalServerError: "Internal server error",
 } as const;
 

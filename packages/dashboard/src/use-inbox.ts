@@ -7,9 +7,11 @@ import {
   type FeedbackStatus,
   isClosedStatus,
   isCommentGone,
+  type MediaAttachment,
   matchesFeedbackQuery,
   newClientId,
   type SitepingCapabilities,
+  SitepingError,
 } from "@siteping/core";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createEndpointSource, createStoreSource } from "./source.js";
@@ -20,6 +22,7 @@ import type {
   InboxState,
   InboxStatusFilter,
   InboxTypeFilter,
+  InboxUploadOptions,
   UseSitepingInboxOptions,
 } from "./types.js";
 
@@ -160,6 +163,9 @@ export function useSitepingInbox(options: UseSitepingInboxOptions): InboxState {
   const canComment = author !== undefined && src.addComment !== undefined && advertised?.comments !== false;
   const canDeleteComment =
     canComment && !readOnly && src.removeComment !== undefined && advertised?.deleteComments !== false;
+  // Files ride on replies: only where one can be posted, and the endpoint takes them.
+  const attachments =
+    canComment && !readOnly && src.uploadAttachment !== undefined ? (advertised?.attachments ?? null) : null;
   const permissionsOf = useCallback(
     ({ permissions }: InboxRecord): FeedbackPermissions => ({
       canChangeStatus: !readOnly && permissions?.canChangeStatus !== false,
@@ -975,11 +981,13 @@ export function useSitepingInbox(options: UseSitepingInboxOptions): InboxState {
   );
 
   const addComment = useCallback(
-    async (id: string, body: string, clientId = newClientId()): Promise<void> => {
+    async (id: string, body: string, clientId = newClientId(), files: MediaAttachment[] = []): Promise<void> => {
       const replier = authorRef.current;
       const text = body.trim();
       const record = heldRecord(id);
-      if (!srcRef.current.addComment || !replier || !text || !record || !permissionsOf(record).canComment) return;
+      // Text, files or both.
+      if (!srcRef.current.addComment || !replier || (!text && files.length === 0)) return;
+      if (!record || !permissionsOf(record).canComment) return;
       try {
         const comment = await srcRef.current.addComment(id, projectRef.current, {
           body: text,
@@ -987,6 +995,8 @@ export function useSitepingInbox(options: UseSitepingInboxOptions): InboxState {
           authorEmail: replier.email ?? "",
           authorRole: "team",
           clientId,
+          // Only when there are some: a server that predates them needs none.
+          ...(files.length > 0 ? { attachments: files } : {}),
         });
         // A resend can answer with a reply a refetch has already brought in.
         const others = (record: FeedbackRecord) => (record.comments ?? []).filter((c) => c.id !== comment.id);
@@ -999,6 +1009,19 @@ export function useSitepingInbox(options: UseSitepingInboxOptions): InboxState {
     },
     [heldRecord, permissionsOf, updateRecord],
   );
+
+  const uploadAttachment = useCallback(async (file: File, options: InboxUploadOptions): Promise<MediaAttachment> => {
+    const upload = srcRef.current.uploadAttachment;
+    if (!upload) throw new SitepingError("[siteping] This inbox source takes no attachments", "SERVER", false);
+    try {
+      return await upload.call(srcRef.current, file, projectRef.current, options);
+    } catch (cause) {
+      const err = toError(cause);
+      // A file the user removed is no failure to report.
+      if (!options.signal?.aborted) callbacksRef.current.onError?.(err);
+      throw err;
+    }
+  }, []);
 
   const deleteComment = useCallback(
     async (id: string, commentId: string): Promise<void> => {
@@ -1087,6 +1110,8 @@ export function useSitepingInbox(options: UseSitepingInboxOptions): InboxState {
     permissionsOf,
     commentPermissionsOf,
     addComment,
+    attachments,
+    uploadAttachment,
     deleteComment,
     pendingUndo,
     undo,

@@ -144,6 +144,7 @@ export interface CollectionStoreBackend {
 export type CommentAuthorRole = (typeof COMMENT_AUTHOR_ROLES)[number];
 
 export interface CommentCreateInput {
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     authorRole: CommentAuthorRole;
@@ -157,6 +158,7 @@ export interface CommentCreateOutcome {
 }
 
 export interface CommentRecord {
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     authorRole: CommentAuthorRole;
@@ -202,6 +204,7 @@ export const FEEDBACK_TYPES: readonly [
 
 export interface FeedbackCreateInput {
     annotations: AnnotationCreateInput[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -234,6 +237,7 @@ export interface FeedbackPage {
 
 export interface FeedbackPayload {
     annotations: AnnotationPayload[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -270,6 +274,7 @@ export interface FeedbackQuery {
 
 export interface FeedbackRecord {
     annotations: AnnotationRecord[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -375,6 +380,7 @@ export type Serialized<T> = {
 };
 
 export interface SitepingCapabilities {
+    attachments?: AttachmentCapabilities | null | undefined;
     comments: boolean;
     deleteComments?: boolean | undefined;
 }
@@ -472,12 +478,46 @@ export function toStorableValue<Value>(value: Value): Value;
 Referenced, not exported:
 
 ```ts
+const ATTACHMENT_KINDS: readonly [
+    "image",
+    "video"
+];
+
+const ATTACHMENT_MIME_TYPES: readonly [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "video/mp4",
+    "video/webm",
+    "video/quicktime"
+];
+
+interface AttachmentCapabilities {
+    maxImageBytes: number;
+    maxPerMessage: number;
+    maxVideoBytes: number;
+    mimeTypes: AttachmentMimeType[];
+}
+
+type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
+
+type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
+
 type CodedError<C extends string = string> = {
     code: C;
 };
 
 interface CommentPermissions {
     canDelete: boolean;
+}
+
+interface MediaAttachment {
+    kind: AttachmentKind;
+    mimeType: AttachmentMimeType;
+    name: string;
+    size: number;
+    url: string;
 }
 
 type Prettify<T> = {

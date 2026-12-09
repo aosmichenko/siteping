@@ -141,9 +141,9 @@ describe("the principal", () => {
 });
 
 describe("the actions authorize decides about", () => {
-  it("include the comment writes", () => {
+  it("include the comment writes and the media upload", () => {
     expectTypeOf<SitepingAction>().toEqualTypeOf<
-      "create" | "list" | "update" | "delete" | "deleteAll" | "createComment" | "deleteComment"
+      "create" | "list" | "update" | "delete" | "deleteAll" | "createComment" | "deleteComment" | "uploadMedia"
     >();
   });
 });

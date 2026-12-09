@@ -63,6 +63,7 @@ export interface DiagnosticsSnapshot {
 
 export interface FeedbackPayload {
     annotations: AnnotationPayload[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -358,10 +359,21 @@ export interface Translations {
     "bulk.selectFeedback": string;
     "feedback.queued": string;
     "panel.notOnPage": string;
+    "attachments.unsupported": string;
+    "attachments.tooLarge": string;
+    "attachments.uploading": string;
+    "attachments.failed": string;
     "comments.full": string;
+    "attachments.addAria": string;
+    "attachments.label": string;
+    "attachments.open": string;
     "comments.title": string;
+    "attachments.uploadFailed": string;
     "comments.team": string;
     "detail.closedAt": string;
+    "attachments.tooMany": string;
+    "attachments.remove": string;
+    "attachments.add": string;
 }
 
 export function initSiteping(config: SitepingConfig): SitepingInstance;
@@ -376,6 +388,21 @@ export const registerLocale: (code: string, translations: Partial<Translations>)
 Referenced, not exported:
 
 ```ts
+const ATTACHMENT_KINDS: readonly [
+    "image",
+    "video"
+];
+
+const ATTACHMENT_MIME_TYPES: readonly [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "video/mp4",
+    "video/webm",
+    "video/quicktime"
+];
+
 interface AnnotationCreateInput {
     anchorKey?: null | string | undefined;
     cssSelector: string;
@@ -423,6 +450,10 @@ interface AnnotationRecord {
     yPct: number;
 }
 
+type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
+
+type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
+
 const BUILTIN_LOCALES: readonly [
     "en",
     "fr",
@@ -457,6 +488,7 @@ type ClosedFeedbackStatus = (typeof CLOSED_FEEDBACK_STATUSES)[number];
 type CommentAuthorRole = (typeof COMMENT_AUTHOR_ROLES)[number];
 
 interface CommentCreateInput {
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     authorRole: CommentAuthorRole;
@@ -470,6 +502,7 @@ interface CommentCreateOutcome {
 }
 
 interface CommentRecord {
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     authorRole: CommentAuthorRole;
@@ -508,6 +541,7 @@ const FEEDBACK_TYPES: readonly [
 
 interface FeedbackCreateInput {
     annotations: AnnotationCreateInput[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -548,6 +582,7 @@ interface FeedbackQuery {
 
 interface FeedbackRecord {
     annotations: AnnotationRecord[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -576,6 +611,14 @@ type FeedbackUpdateInput = {
     resolvedAt: null;
     status: OpenFeedbackStatus;
 };
+
+interface MediaAttachment {
+    kind: AttachmentKind;
+    mimeType: AttachmentMimeType;
+    name: string;
+    size: number;
+    url: string;
+}
 
 interface NetworkDiagnosticEntry {
     durationMs: number;

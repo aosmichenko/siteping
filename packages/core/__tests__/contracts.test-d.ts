@@ -5,6 +5,7 @@
  */
 
 import { describe, expectTypeOf, it } from "vitest";
+import type { AttachmentCapabilities } from "../src/attachments.js";
 import {
   type CLOSED_FEEDBACK_STATUSES,
   type ClosedFeedbackStatus,
@@ -127,7 +128,11 @@ describe("wire types derived from record types", () => {
 
   it("advertises capabilities on the list, optional for servers that predate them", () => {
     expectTypeOf<FeedbackResponseList["capabilities"]>().toEqualTypeOf<SitepingCapabilities | undefined>();
-    expectTypeOf<SitepingCapabilities>().toEqualTypeOf<{ comments: boolean; deleteComments?: boolean | undefined }>();
+    expectTypeOf<SitepingCapabilities>().toEqualTypeOf<{
+      comments: boolean;
+      deleteComments?: boolean | undefined;
+      attachments?: AttachmentCapabilities | null | undefined;
+    }>();
   });
 
   it("keeps the requester's permissions off the record, optional for servers that predate them", () => {

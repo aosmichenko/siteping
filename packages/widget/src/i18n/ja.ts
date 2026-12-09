@@ -165,6 +165,19 @@ export const ja: Translations = {
   "comments.full": "このスレッドは上限に達しました。",
   "comments.team": "チーム",
 
+  // Attachments
+  "attachments.label": "添付ファイル",
+  "attachments.add": "添付",
+  "attachments.addAria": "画像または動画を添付",
+  "attachments.remove": "{name} を削除",
+  "attachments.uploading": "アップロード中…",
+  "attachments.failed": "アップロードに失敗しました。クリックして再試行",
+  "attachments.uploadFailed": "{name} をアップロードできませんでした。クリックして再試行してください。",
+  "attachments.unsupported": "{name}: この種類のファイルは添付できません。",
+  "attachments.tooLarge": "{name} は大きすぎます（最大 {size}）。",
+  "attachments.tooMany": "1 件のメッセージに添付できるのは {count} 個までです。",
+  "attachments.open": "{name} を開く",
+
   // Keyboard shortcuts overlay
   "shortcuts.title": "キーボードショートカット",
   "shortcuts.navigate": "フィードバックを移動",

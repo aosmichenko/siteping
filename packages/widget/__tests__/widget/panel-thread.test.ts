@@ -157,7 +157,7 @@ describe("buildThread", () => {
     send()!.click();
     await flush();
 
-    expect(post).toHaveBeenCalledWith("Done", expect.any(String));
+    expect(post).toHaveBeenCalledWith("Done", expect.any(String), []);
     expect(replies().map((r) => r.textContent)).toEqual([expect.stringContaining("Done")]);
     expect(input()!.value).toBe("");
     expect(error()!.textContent).toBe("");
@@ -232,7 +232,7 @@ describe("buildThread", () => {
 
     send()!.click();
     await flush();
-    const [[, first], [, resent]] = post.mock.calls as [[string, string], [string, string]];
+    const [[, first], [, resent]] = post.mock.calls as unknown as [[string, string], [string, string]];
     expect(resent).toBe(first);
     expect(error()!.textContent).toBe("");
     expect(replies()).toHaveLength(1);
@@ -259,7 +259,7 @@ describe("buildThread", () => {
     send()!.click();
     await flush();
 
-    const [[, first], [body, second]] = post.mock.calls as [[string, string], [string, string]];
+    const [[, first], [body, second]] = post.mock.calls as unknown as [[string, string], [string, string]];
     expect(body).toBe("24px");
     expect(second).not.toBe(first);
   });
@@ -273,7 +273,7 @@ describe("buildThread", () => {
     input()!.value = "Second";
     send()!.click();
     await flush();
-    const [[, first], [, second]] = post.mock.calls as [[string, string], [string, string]];
+    const [[, first], [, second]] = post.mock.calls as unknown as [[string, string], [string, string]];
     expect(second).not.toBe(first);
   });
 

@@ -48,6 +48,7 @@ describe("isSitepingConfigError", () => {
       | "CONFIG_OWNERSHIP_CHECK_MISSING"
       | "CONFIG_WEBHOOK_TIMEOUT_INVALID"
       | "CONFIG_API_KEY_REQUIRED"
+      | "CONFIG_MEDIA_INVALID"
     >();
     if (isSitepingConfigError(thrown)) {
       expectTypeOf(thrown.code).toEqualTypeOf<SitepingConfigErrorCode>();

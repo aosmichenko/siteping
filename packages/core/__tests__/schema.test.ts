@@ -254,6 +254,7 @@ describe("SitepingComment model", () => {
       "authorEmail",
       "authorRole",
       "clientId",
+      "attachments",
       "createdAt",
     ]);
   });

@@ -167,6 +167,19 @@ export const it: Translations = {
   "comments.full": "Questa discussione è piena.",
   "comments.team": "Team",
 
+  // Attachments
+  "attachments.label": "Allegati",
+  "attachments.add": "Allega",
+  "attachments.addAria": "Allega immagini o video",
+  "attachments.remove": "Rimuovi {name}",
+  "attachments.uploading": "Caricamento…",
+  "attachments.failed": "Caricamento non riuscito, fai clic per riprovare",
+  "attachments.uploadFailed": "Impossibile caricare {name}. Fai clic per riprovare.",
+  "attachments.unsupported": "{name}: questo tipo di file non può essere allegato.",
+  "attachments.tooLarge": "{name} è troppo grande (max {size}).",
+  "attachments.tooMany": "Al massimo {count} file per messaggio.",
+  "attachments.open": "Apri {name}",
+
   // Keyboard shortcuts overlay
   "shortcuts.title": "Scorciatoie da tastiera",
   "shortcuts.navigate": "Naviga i feedback",

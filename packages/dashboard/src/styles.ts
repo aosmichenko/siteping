@@ -1088,6 +1088,137 @@ export const INBOX_CSS = `
   resize: vertical;
 }
 .spd-thread-input::placeholder { color: var(--spd-text-3); }
+.spd-thread-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+/* ------------------------------------------------------------ attachments */
+.spd-attachments {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.spd-attachment {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.spd-attachment[data-kind="video"] { grid-column: 1 / -1; }
+.spd-attachment-link {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--spd-border);
+  border-radius: var(--spd-radius-sm);
+  background: var(--spd-raised);
+}
+.spd-attachment-link:focus-visible { outline: 2px solid var(--spd-accent-bright); outline-offset: 2px; }
+.spd-attachment-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+}
+.spd-attachment-video {
+  display: block;
+  width: 100%;
+  max-height: 360px;
+  border-radius: var(--spd-radius-sm);
+  background: #000;
+}
+.spd-attachment-name {
+  overflow: hidden;
+  font-size: 11px;
+  color: var(--spd-text-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.spd-attach-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.spd-attach-btn svg { width: 14px; height: 14px; }
+.spd-attach-btn[aria-disabled="true"] { opacity: 0.5; cursor: not-allowed; }
+.spd-attach-tray {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.spd-attach-tiles {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.spd-attach-tile {
+  position: relative;
+  width: 56px;
+  height: 56px;
+  overflow: hidden;
+  border-radius: var(--spd-radius-sm);
+  background: var(--spd-raised);
+  border: 1px solid var(--spd-border);
+}
+.spd-attach-tile[data-state="uploading"] { opacity: 0.75; }
+.spd-attach-tile[data-state="error"] { border-color: var(--spd-danger); }
+.spd-attach-tile img,
+.spd-attach-tile video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.spd-attach-progress {
+  position: absolute;
+  left: 4px;
+  right: 4px;
+  bottom: 4px;
+  height: 4px;
+  overflow: hidden;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.35);
+}
+.spd-attach-progress span {
+  display: block;
+  height: 100%;
+  background: var(--spd-accent-bright);
+  transition: width 0.2s ease;
+}
+.spd-attach-remove,
+.spd-attach-retry {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  color: #fff;
+  cursor: pointer;
+}
+.spd-attach-remove {
+  top: 2px;
+  right: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: rgba(0, 0, 0, 0.6);
+  font-size: 13px;
+  line-height: 1;
+}
+.spd-attach-retry {
+  inset: 0;
+  width: 100%;
+  background: color-mix(in srgb, var(--spd-danger) 55%, transparent);
+  font-weight: 700;
+}
 .spd-thread-error { font-size: 12px; color: var(--spd-danger); }
 .spd-thread-error:empty { display: none; }
 

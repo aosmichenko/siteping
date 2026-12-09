@@ -15,6 +15,7 @@ import {
   isStoreNotFound,
   isUnreachableOffset,
   MAX_COMMENTS_PER_FEEDBACK,
+  type MediaAttachment,
   SCREENSHOT_DELETE_CONCURRENCY,
   type ScreenshotStorage,
   SitepingConfigError,
@@ -179,6 +180,34 @@ export interface SitepingPrismaClient {
  */
 const OLDEST_FIRST = [{ createdAt: "asc" }, { id: "asc" }] as const;
 const INCLUDE_ANNOTATIONS = { annotations: { orderBy: OLDEST_FIRST } } as const;
+
+/** A row's `attachments` column: `null` when there are none, absent before `sync` added it. */
+type AttachmentsColumn = { attachments?: MediaAttachment[] | null };
+
+/** A comment row as a record — its attachments as a list, empty when there are none. */
+function toCommentRecord(row: unknown): CommentRecord {
+  const comment = row as Omit<CommentRecord, "attachments"> & AttachmentsColumn;
+  return { ...comment, attachments: comment.attachments ?? [] };
+}
+
+/** A feedback row as a record — its attachments and its thread's as lists. */
+function toFeedbackRecord(row: unknown): FeedbackRecord {
+  const feedback = row as Omit<FeedbackRecord, "attachments"> & AttachmentsColumn;
+  return {
+    ...feedback,
+    attachments: feedback.attachments ?? [],
+    ...(feedback.comments && { comments: feedback.comments.map(toCommentRecord) }),
+  };
+}
+
+/**
+ * `attachments` for an insert: only when there are some, so a host whose
+ * schema predates the column (no `npx @siteping/cli sync` yet) keeps
+ * storing messages without them.
+ */
+function attachmentsColumn(attachments: MediaAttachment[] | undefined): { attachments?: MediaAttachment[] } {
+  return attachments && attachments.length > 0 ? { attachments } : {};
+}
 /** Read shape once the client has the `SitepingComment` model: the thread too, oldest first. */
 const INCLUDE_ANNOTATIONS_AND_COMMENTS = {
   annotations: { orderBy: OLDEST_FIRST },
@@ -434,11 +463,13 @@ export class PrismaStore implements SitepingStore {
     const url = await this.uploadScreenshot(storage, dataUrl, context);
     if (url === null) return record;
     try {
-      return (await this.prisma.sitepingFeedback.update({
-        where: { id: record.id },
-        data: { screenshotUrl: url },
-        include: this.include,
-      })) as FeedbackRecord;
+      return toFeedbackRecord(
+        await this.prisma.sitepingFeedback.update({
+          where: { id: record.id },
+          data: { screenshotUrl: url },
+          include: this.include,
+        }),
+      );
     } catch (error) {
       // As after a failed upload, the feedback stays without its screenshot;
       // the object was uploaded for this row alone, so nothing else loses it.
@@ -456,7 +487,7 @@ export class PrismaStore implements SitepingStore {
   }
 
   private async insertFeedback(data: FeedbackCreateInput, screenshotUrl: string | null): Promise<FeedbackRecord> {
-    return (await this.prisma.sitepingFeedback.create({
+    const row = await this.prisma.sitepingFeedback.create({
       data: {
         projectName: data.projectName,
         type: data.type,
@@ -474,6 +505,7 @@ export class PrismaStore implements SitepingStore {
         // and Prisma will throw if we pass an unknown column, so omit the
         // key entirely when diagnostics is null.
         ...(data.diagnostics ? { diagnostics: data.diagnostics } : {}),
+        ...attachmentsColumn(data.attachments),
         viewport: data.viewport,
         userAgent: data.userAgent,
         authorName: data.authorName,
@@ -504,7 +536,8 @@ export class PrismaStore implements SitepingStore {
         },
       },
       include: this.include,
-    })) as FeedbackRecord;
+    });
+    return toFeedbackRecord(row);
   }
 
   /**
@@ -590,10 +623,11 @@ export class PrismaStore implements SitepingStore {
   }
 
   async findByClientId(clientId: string): Promise<FeedbackRecord | null> {
-    return (await this.prisma.sitepingFeedback.findUnique({
+    const row = await this.prisma.sitepingFeedback.findUnique({
       where: { clientId: toStorableText(clientId) },
       include: this.include,
-    })) as FeedbackRecord | null;
+    });
+    return row ? toFeedbackRecord(row) : null;
   }
 
   async getFeedbacks(query: FeedbackQuery): Promise<FeedbackPage> {
@@ -638,19 +672,21 @@ export class PrismaStore implements SitepingStore {
       this.prisma.sitepingFeedback.count({ where }),
     ]);
 
-    return { feedbacks: feedbacks as FeedbackRecord[], total };
+    return { feedbacks: (feedbacks as unknown[]).map(toFeedbackRecord), total };
   }
 
   async updateFeedback(id: string, data: FeedbackUpdateInput): Promise<FeedbackRecord> {
     try {
-      return (await this.prisma.sitepingFeedback.update({
-        where: { id: toStorableText(id) },
-        data: {
-          status: data.status,
-          resolvedAt: data.resolvedAt,
-        },
-        include: this.include,
-      })) as FeedbackRecord;
+      return toFeedbackRecord(
+        await this.prisma.sitepingFeedback.update({
+          where: { id: toStorableText(id) },
+          data: {
+            status: data.status,
+            resolvedAt: data.resolvedAt,
+          },
+          include: this.include,
+        }),
+      );
     } catch (error) {
       throw toStoreError(error);
     }
@@ -682,16 +718,19 @@ export class PrismaStore implements SitepingStore {
     }
 
     try {
-      const comment = (await comments.create({
-        data: {
-          feedback: { connect: { id: feedbackId } },
-          body: data.body,
-          authorName: data.authorName,
-          authorEmail: data.authorEmail,
-          authorRole: data.authorRole,
-          clientId: data.clientId,
-        },
-      })) as CommentRecord;
+      const comment = toCommentRecord(
+        await comments.create({
+          data: {
+            feedback: { connect: { id: feedbackId } },
+            body: data.body,
+            authorName: data.authorName,
+            authorEmail: data.authorEmail,
+            authorRole: data.authorRole,
+            clientId: data.clientId,
+            ...attachmentsColumn(data.attachments),
+          },
+        }),
+      );
       return { comment, created: true };
     } catch (error) {
       const winner = isStoreDuplicate(error) ? await this.findComment(comments, data.clientId) : null;
@@ -701,7 +740,8 @@ export class PrismaStore implements SitepingStore {
   }
 
   private async findComment(comments: PrismaModelDelegate, clientId: string): Promise<CommentRecord | null> {
-    return (await comments.findUnique({ where: { clientId } })) as CommentRecord | null;
+    const row = await comments.findUnique({ where: { clientId } });
+    return row ? toCommentRecord(row) : null;
   }
 
   /**

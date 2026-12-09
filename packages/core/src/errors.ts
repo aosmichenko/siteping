@@ -121,7 +121,8 @@ export type SitepingConfigErrorCode =
   | "CONFIG_MAX_BODY_BYTES_INVALID"
   | "CONFIG_OWNERSHIP_CHECK_MISSING"
   | "CONFIG_WEBHOOK_TIMEOUT_INVALID"
-  | "CONFIG_API_KEY_REQUIRED";
+  | "CONFIG_API_KEY_REQUIRED"
+  | "CONFIG_MEDIA_INVALID";
 
 /**
  * Thrown by `createSitepingHandler` while it is created, never per request,

@@ -9,10 +9,14 @@ import {
   type CommentResponse,
   type FeedbackResponse,
   isThreadFull,
+  type MediaAttachment,
   newClientId,
 } from "@siteping/core";
+import { buildAttachmentGallery } from "./attachment-gallery.js";
+import { type AttachmentSource, type AttachmentTray, createAttachmentTray } from "./attachment-tray.js";
 import { el, formatRelativeDate, isMacPlatform, setText } from "./dom-utils.js";
 import type { TFunction } from "./i18n/index.js";
+import type { ThemeColors } from "./styles/theme.js";
 import { isCoarsePointer } from "./viewport.js";
 
 /**
@@ -28,8 +32,10 @@ export interface ThreadDraft {
    * adding it twice. An edited draft is another reply — under the first
    * one's id, that landed first text would come back in its place.
    */
-  sent?: { body: string; clientId: string } | undefined;
+  sent?: { body: string; files: string; clientId: string } | undefined;
   sending?: boolean | undefined;
+  /** The files picked for the reply, and their uploads — kept across renders like the text. */
+  tray?: AttachmentTray | undefined;
   /** The render on screen, which a reply that lands goes to — whichever render sent it. */
   view?: ThreadView | undefined;
 }
@@ -56,12 +62,16 @@ function showSending({ input, send }: ThreadView, sending: boolean): void {
 export interface ThreadOptions {
   t: TFunction;
   locale: string;
+  /** The palette of the reply box's attachment tray. */
+  colors?: ThemeColors | undefined;
+  /** Where a reply's files upload — absent or `null` when the server takes none. */
+  attachments?: AttachmentSource | null | undefined;
   /** Whether the backend takes replies — the list response's `capabilities.comments`. */
   canPost: boolean;
   /** This feedback's composer state. */
   draft: ThreadDraft;
   /** Post a reply; `null` when the visitor dismissed the identity prompt. Rejects when it failed. */
-  post: (body: string, clientId: string) => Promise<CommentResponse | null>;
+  post: (body: string, clientId: string, attachments: MediaAttachment[]) => Promise<CommentResponse | null>;
 }
 
 /** Numbers the composer hints, whose ids the fields point at. */
@@ -70,7 +80,7 @@ let hints = 0;
 /** The thread under the message — `null` when there is nothing to read and no way to reply. */
 export function buildThread(
   feedback: FeedbackResponse,
-  { t, locale, canPost, draft, post }: ThreadOptions,
+  { t, locale, colors, attachments, canPost, draft, post }: ThreadOptions,
 ): HTMLElement | null {
   // A server that predates threads sends no `comments` at all.
   const comments = feedback.comments ?? [];
@@ -104,9 +114,15 @@ export function buildThread(
     const time = el("time", { datetime: comment.createdAt });
     setText(time, formatRelativeDate(comment.createdAt, locale));
     head.appendChild(time);
-    const body = el("div");
-    setText(body, comment.body);
-    item.append(head, body);
+    item.appendChild(head);
+    // A reply may be files alone.
+    if (comment.body) {
+      const body = el("div");
+      setText(body, comment.body);
+      item.appendChild(body);
+    }
+    const gallery = buildAttachmentGallery(comment.attachments, t);
+    if (gallery) item.appendChild(gallery);
     list.appendChild(item);
   };
   for (const comment of comments) add(comment);
@@ -137,10 +153,22 @@ export function buildThread(
   send.type = "button";
   send.className = "sp-btn-primary";
   setText(send, t("popup.submit"));
-  foot.append(hint, send);
+  // The reply's files: one tray per feedback, moved into each render.
+  if (attachments && colors && !draft.tray)
+    draft.tray = createAttachmentTray({ source: attachments, t, colors, locale });
+  const tray = attachments && colors ? draft.tray : undefined;
+  const trayHost = el("div", { class: "sp-thread-tray" });
+  const actions = el("div", { style: "display:flex;align-items:center;gap:8px;" });
+  if (tray) {
+    trayHost.appendChild(tray.element);
+    actions.appendChild(tray.button);
+    tray.bindDropTarget(input);
+  }
+  actions.appendChild(send);
+  foot.append(hint, actions);
   // Filled on failure: an alert is announced when its text changes.
   const error = el("div", { class: "sp-thread-error", role: "alert" });
-  root.append(input, foot, error);
+  root.append(input, trayHost, foot, error);
   const rendered = { add, input, send, error };
   draft.view = rendered;
   showSending(rendered, draft.sending === true);
@@ -148,21 +176,29 @@ export function buildThread(
   const submit = async (): Promise<void> => {
     draft.text = input.value;
     const body = draft.text.trim();
-    if (draft.sending || !body) return;
-    if (draft.sent?.body !== body) draft.sent = { body, clientId: newClientId() };
+    const files = tray?.attachments() ?? [];
+    // Text, files or both; never while a file is still uploading.
+    if (draft.sending || tray?.busy() || (!body && files.length === 0)) return;
+    // Another set of files is another reply, as edited text is.
+    const filesKey = files.map((file) => file.url).join("\n");
+    if (draft.sent?.body !== body || draft.sent.files !== filesKey) {
+      draft.sent = { body, files: filesKey, clientId: newClientId() };
+    }
     const { clientId } = draft.sent;
     draft.sending = true;
     setText(error, "");
     showSending(rendered, true);
     let failed = "";
     let comment: CommentResponse | null = null;
+    tray?.setDisabled(true);
     try {
-      comment = await post(body, clientId);
+      comment = await post(body, clientId, files);
     } catch (error) {
       // Retrying won't help a full thread.
       failed = t(isThreadFull(error) ? "comments.full" : "comments.error");
     }
     draft.sending = false;
+    tray?.setDisabled(false);
     // The thread may have been drawn again meanwhile: settle the one on screen.
     const view = draft.view ?? rendered;
     showSending(view, false);
@@ -172,6 +208,7 @@ export function buildThread(
       view.add(comment);
       view.input.value = draft.text = "";
       draft.sent = undefined;
+      tray?.clear();
     }
   };
   send.addEventListener("click", () => void submit());

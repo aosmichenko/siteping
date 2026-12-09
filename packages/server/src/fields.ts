@@ -48,6 +48,8 @@ const FEEDBACK_FIELDS = {
   screenshotUrl: true,
   screenshotRegion: true,
   diagnostics: true,
+  // Checked by the handler on the way in: URLs its media storage owns.
+  attachments: true,
 } as const satisfies FieldList<FeedbackOwnFields>;
 
 const ANNOTATION_FIELDS = {
@@ -86,6 +88,7 @@ const COMMENT_FIELDS = {
   // The dedup secret of a reply, kept like a feedback's.
   clientId: false,
   createdAt: true,
+  attachments: true,
 } as const satisfies FieldList<CommentRecord>;
 
 /** What leaves the server of an annotation. */

@@ -76,6 +76,18 @@ export const fr: Translations = {
   "comments.send": "Envoyer",
   "comments.delete": "Supprimer la réponse",
   "comments.failed": "Une erreur est survenue. Réessayez.",
+  // Attachments
+  "attachments.label": "Pièces jointes",
+  "attachments.add": "Joindre",
+  "attachments.addAria": "Joindre des images ou des vidéos",
+  "attachments.remove": "Retirer {name}",
+  "attachments.uploading": "Envoi…",
+  "attachments.failed": "Échec de l'envoi, cliquez pour réessayer",
+  "attachments.uploadFailed": "{name} n'a pas pu être envoyé. Cliquez dessus pour réessayer.",
+  "attachments.unsupported": "{name} : ce type de fichier ne peut pas être joint.",
+  "attachments.tooLarge": "{name} est trop volumineux (max {size}).",
+  "attachments.tooMany": "{count} fichiers maximum par message.",
+  "attachments.open": "Ouvrir {name}",
 
   // Footer hint bar
   "hints.navigate": "naviguer",

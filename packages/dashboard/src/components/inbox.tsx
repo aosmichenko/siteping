@@ -417,6 +417,8 @@ export function SitepingInbox(props: SitepingInboxProps): ReactElement {
               // Failures show in the thread itself, next to the kept draft.
               onAddComment={state.addComment}
               onDeleteComment={state.deleteComment}
+              attachments={state.attachments}
+              onUploadAttachment={state.uploadAttachment}
             />
           ) : null}
         </div>

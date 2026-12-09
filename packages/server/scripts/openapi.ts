@@ -16,10 +16,12 @@
 
 import {
   type AssertEqual,
+  ATTACHMENT_MIME_TYPES,
   COMMENT_AUTHOR_ROLES,
   CONSOLE_DIAGNOSTIC_LEVELS,
   FEEDBACK_STATUSES,
   FEEDBACK_TYPES,
+  MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_COMMENTS_PER_FEEDBACK,
   type Prettify,
   type Serialized,
@@ -30,12 +32,14 @@ import { MAX_VALIDATION_ISSUES, PROTOCOL_HEADER } from "../src/constants.js";
 import type { WireFeedbackList } from "../src/operations/list-feedbacks.js";
 import type { WireComment, WireFeedback } from "../src/pipeline.js";
 import {
+  attachmentSchema,
   commentCreateSchema,
   commentDeleteSchema,
   feedbackCreateSchema,
   feedbackDeleteSchema,
   feedbackPatchSchema,
   getQuerySchema,
+  mediaUploadQuerySchema,
   screenshotRegionSchema,
 } from "../src/validation.js";
 
@@ -77,6 +81,9 @@ const annotationResponse = z.object({
 
 const commentPermissions = z.object({ canDelete: z.boolean() });
 
+// Absent from records a store wrote before attachments: read as none.
+const attachments = z.array(attachmentSchema).optional();
+
 const commentResponse = z.object({
   id: z.string(),
   feedbackId: z.string(),
@@ -85,6 +92,7 @@ const commentResponse = z.object({
   authorEmail: z.string(),
   authorRole: z.enum(COMMENT_AUTHOR_ROLES),
   createdAt: dateTime,
+  attachments,
   permissions: commentPermissions,
 });
 
@@ -128,10 +136,22 @@ const feedbackResponse = z.object({
   screenshotUrl: z.string().nullable(),
   screenshotRegion: screenshotRegionSchema.nullable(),
   diagnostics: diagnosticsResponse.nullable(),
+  attachments,
   permissions: feedbackPermissions,
 });
 
-const capabilities = z.object({ comments: z.boolean(), deleteComments: z.boolean() });
+const attachmentCapabilities = z.object({
+  mimeTypes: z.array(z.enum(ATTACHMENT_MIME_TYPES)),
+  maxImageBytes: z.number().int().positive(),
+  maxVideoBytes: z.number().int().positive(),
+  maxPerMessage: z.number().int().positive(),
+});
+
+const capabilities = z.object({
+  comments: z.boolean(),
+  deleteComments: z.boolean(),
+  attachments: attachmentCapabilities.nullable(),
+});
 
 const listPermissions = z.object({ canDeleteAll: z.boolean() });
 
@@ -173,6 +193,7 @@ void _listLock;
 export const responseSchemas = {
   feedback: feedbackResponse,
   comment: commentResponse,
+  attachment: attachmentSchema,
   feedbackList: feedbackListResponse,
   error: errorResponse,
   validationError: validationErrorResponse,
@@ -216,6 +237,8 @@ function componentSchemas(): Record<string, JsonSchema> {
     Annotation: annotationResponse,
     Comment: commentResponse,
     CommentPermissions: commentPermissions,
+    Attachment: attachmentSchema,
+    AttachmentCapabilities: attachmentCapabilities,
     ScreenshotRegion: screenshotRegionSchema,
     Diagnostics: diagnosticsResponse,
     FeedbackPermissions: feedbackPermissions,
@@ -254,6 +277,28 @@ function queryParameters(): Array<Record<string, unknown>> {
       description: "Statuses to include, comma-separated; takes precedence over `status`.",
     }),
   }));
+}
+
+/** The media route's query parameters, from the schema it validates them with. */
+function uploadParameters(): Array<Record<string, unknown>> {
+  const { properties = {}, required = [] } = z.toJSONSchema(mediaUploadQuerySchema, { io: "input" });
+  return Object.entries(properties).map(([name, schema]) => ({
+    name,
+    in: "query",
+    required: required.includes(name),
+    schema,
+    description:
+      name === "projectName"
+        ? "Media route only: the project the file is attached in."
+        : "Media route only: the file's name, for display.",
+  }));
+}
+
+/** A raw file body, one entry per accepted type. */
+function fileBodies(): Record<string, { schema: Record<string, unknown> }> {
+  return Object.fromEntries(
+    ATTACHMENT_MIME_TYPES.map((type) => [type, { schema: { type: "string", contentMediaType: type } }]),
+  );
 }
 
 // ---------------------------------------------------------------------------
@@ -329,21 +374,29 @@ export function generateOpenApiDocument(): Record<string, unknown> {
         },
         post: {
           operationId: "createFeedbackOrComment",
-          summary: "Create a feedback, or a comment on one",
+          summary: "Create a feedback, or a comment on one, or upload an attachment",
           description:
             "Routed by the body: one carrying `feedbackId` posts a comment to that feedback's thread, any other " +
-            "creates a feedback. Both are idempotent on `clientId`: a replay answers `201` with the stored record.",
+            "JSON body creates a feedback. Both are idempotent on `clientId`: a replay answers `201` with the stored " +
+            "record. A body that is an image or a video (its `Content-Type` one of the attachment types) is an " +
+            "upload, with `projectName` and `name` in the query: the file's first bytes must match its type and " +
+            "its size the server's limit (`capabilities.attachments`); it answers `201` with the attachment to send " +
+            `in a feedback's or a comment's \`attachments\` (at most ${MAX_ATTACHMENTS_PER_MESSAGE} per message).`,
+          parameters: uploadParameters(),
           requestBody: {
             required: true,
-            content: json({
-              oneOf: [{ ...ref("FeedbackCreate"), not: { required: ["feedbackId"] } }, ref("CommentCreate")],
-            }),
+            content: {
+              ...json({
+                oneOf: [{ ...ref("FeedbackCreate"), not: { required: ["feedbackId"] } }, ref("CommentCreate")],
+              }),
+              ...fileBodies(),
+            },
           },
           responses: {
             "201": {
-              description: "The feedback (fresh or replayed), or the comment.",
+              description: "The feedback (fresh or replayed), the comment, or the uploaded attachment.",
               headers: protocolHeader,
-              content: json({ oneOf: [ref("Feedback"), ref("Comment")] }),
+              content: json({ oneOf: [ref("Feedback"), ref("Comment"), ref("Attachment")] }),
             },
             ...withBody,
             "404": response("Comment: the feedback does not exist in this project."),
@@ -353,7 +406,9 @@ export function generateOpenApiDocument(): Record<string, unknown> {
                 "on another feedback. None is worth a retry.",
             ),
             "422": shared("ValueTooLong"),
-            "501": response("Comment: the store behind the endpoint keeps no comments."),
+            "501": response(
+              "Comment: the store behind the endpoint keeps no comments. Upload: the handler has no media storage.",
+            ),
             ...common,
           },
         },
@@ -414,7 +469,8 @@ export function generateOpenApiDocument(): Record<string, unknown> {
       responses: {
         BadRequest: {
           description:
-            "The body is not JSON, failed validation (the first issues, as `errors`), or holds too many annotations.",
+            "The body is not JSON, failed validation (the first issues, as `errors`), holds too many annotations, " +
+            "or carries an attachment this server did not store; an upload that is empty.",
           headers: protocolHeader,
           content: json({ oneOf: [ref("Error"), ref("ValidationErrors")] }),
         },
@@ -423,8 +479,13 @@ export function generateOpenApiDocument(): Record<string, unknown> {
           "The access policy refused the action, or, under `access`, a mutation came from an origin outside " +
             "`allowedOrigins`.",
         ),
-        PayloadTooLarge: response("The body is over `maxBodyBytes` (4 MiB by default)."),
-        UnsupportedMediaType: response("Under `access`, a mutation without `Content-Type: application/json`."),
+        PayloadTooLarge: response(
+          "The body is over `maxBodyBytes` (4 MiB by default); an upload, over the limit of its kind.",
+        ),
+        UnsupportedMediaType: response(
+          "Under `access`, a mutation without `Content-Type: application/json` (or, on POST, an attachment " +
+            "type); an upload of a type the server does not take, or whose bytes do not match its type.",
+        ),
         ValueTooLong: response("A value is longer than the store's column holds: not worth a retry."),
         TooManyRequests: {
           description:

@@ -78,9 +78,25 @@ export const CONTENT_TYPE_EXTENSIONS: Readonly<Record<string, string>> = {
   "image/jpeg": "jpg",
   "image/png": "png",
   "image/webp": "webp",
+  "image/gif": "gif",
   "image/x-icon": "ico",
   "image/vnd.microsoft.icon": "ico",
+  // Media attachments (`createMediaStorage`).
+  "video/mp4": "mp4",
+  "video/webm": "webm",
+  "video/quicktime": "mov",
 };
+
+/** Prefix of the keys `createMediaStorage` generates — distinct from screenshots', so each storage owns its own. */
+export const DEFAULT_MEDIA_KEY_PREFIX = "siteping-media-";
+
+/**
+ * `Content-Security-Policy` of every served attachment. As for screenshots, a
+ * sandbox (no script, opaque origin) whatever the bytes; media and images of
+ * its own URL stay allowed, so a video or an image opened in its own tab (a
+ * media document) still plays.
+ */
+export const SERVED_MEDIA_CONTENT_SECURITY_POLICY = "default-src 'none'; media-src 'self'; img-src 'self'; sandbox";
 
 /**
  * `Content-Security-Policy` of every served screenshot: no subresource, no

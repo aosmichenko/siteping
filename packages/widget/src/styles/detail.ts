@@ -415,6 +415,68 @@ export const DETAIL_CSS = /* css */ `
     display: none;
   }
 
+  /* ---- Attachments: a feedback's under its message, a reply's under its body ---- */
+
+  .sp-attachments {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+    gap: 8px;
+    margin-top: 8px;
+  }
+
+  .sp-attachment {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  /* A video takes the row's whole width: controls need room. */
+  .sp-attachment[data-kind="video"] {
+    grid-column: 1 / -1;
+  }
+
+  .sp-attachment-link {
+    display: block;
+    border-radius: 10px;
+    overflow: hidden;
+    background: var(--sp-row);
+    box-shadow: 0 0 0 0.5px var(--sp-separator);
+  }
+
+  .sp-attachment-link:focus-visible {
+    outline: 2px solid var(--sp-accent);
+    outline-offset: 2px;
+  }
+
+  .sp-attachment-image {
+    display: block;
+    width: 100%;
+    aspect-ratio: 1;
+    object-fit: cover;
+  }
+
+  .sp-attachment-video {
+    display: block;
+    width: 100%;
+    max-height: 320px;
+    border-radius: 10px;
+    background: #000;
+  }
+
+  .sp-attachment-name {
+    overflow: hidden;
+    font-size: 11px;
+    color: var(--sp-text-secondary);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* The reply box's tray sits between the field and its buttons. */
+  .sp-thread-tray:empty {
+    display: none;
+  }
+
   /* ---- Screenshot Section ---- */
 
   .sp-detail-screenshot {

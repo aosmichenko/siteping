@@ -341,7 +341,7 @@ function reviveAnnotation(raw: StoredAnnotation): AnnotationRecord {
 }
 
 function reviveComment(raw: StoredComment): CommentRecord {
-  return { ...raw, createdAt: new Date(raw.createdAt) };
+  return { ...raw, createdAt: new Date(raw.createdAt), attachments: raw.attachments ?? [] };
 }
 
 function reviveFeedback(raw: StoredFeedback): FeedbackRecord {
@@ -359,5 +359,7 @@ function reviveFeedback(raw: StoredFeedback): FeedbackRecord {
     screenshotUrl: raw.screenshotUrl ?? null,
     screenshotRegion: raw.screenshotRegion ?? null,
     diagnostics: raw.diagnostics ?? null,
+    // Absent from every blob written before attachments.
+    attachments: raw.attachments ?? [],
   };
 }

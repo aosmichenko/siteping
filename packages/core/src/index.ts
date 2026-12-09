@@ -1,3 +1,28 @@
+export type {
+  AttachmentCapabilities,
+  AttachmentKind,
+  AttachmentMimeType,
+  MediaAttachment,
+  MediaStorage,
+} from "./attachments.js";
+export {
+  ATTACHMENT_IMAGE_TYPES,
+  ATTACHMENT_KINDS,
+  ATTACHMENT_MIME_TYPES,
+  ATTACHMENT_NAME_MAX_LENGTH,
+  ATTACHMENT_URL_MAX_LENGTH,
+  ATTACHMENT_VIDEO_TYPES,
+  attachmentKindOf,
+  attachmentTypeOfFile,
+  DEFAULT_MAX_IMAGE_ATTACHMENT_BYTES,
+  DEFAULT_MAX_VIDEO_ATTACHMENT_BYTES,
+  formatByteSize,
+  isAttachmentMimeType,
+  isSafeAttachmentUrl,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+  matchesMediaSignature,
+  toAttachmentMimeType,
+} from "./attachments.js";
 export { settleWithConcurrencyLimit } from "./concurrency.js";
 export { buildDeepLink, isSafeImageUrl, parseHttpUrl } from "./deep-link.js";
 export { EMAIL_PATTERN, isValidEmail } from "./email.js";

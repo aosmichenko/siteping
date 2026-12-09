@@ -10,6 +10,10 @@ import type {
 import {
   ANCHOR_ELEMENT_ID_MAX,
   ANCHOR_ELEMENT_TAG_MAX,
+  ATTACHMENT_KINDS,
+  ATTACHMENT_MIME_TYPES,
+  ATTACHMENT_NAME_MAX_LENGTH,
+  ATTACHMENT_URL_MAX_LENGTH,
   CLIENT_ID_MAX_LENGTH,
   COMMENT_AUTHOR_ROLES,
   COMMENT_BODY_MAX_LENGTH,
@@ -18,6 +22,7 @@ import {
   FEEDBACK_STATUSES,
   FEEDBACK_TYPES,
   IDENTITY_FIELD_MAX_LENGTH,
+  MAX_ATTACHMENTS_PER_MESSAGE,
   PROJECT_NAME_MAX_LENGTH,
 } from "@siteping/core";
 import * as zod from "zod";
@@ -114,6 +119,19 @@ export const screenshotRegionSchema = z.object({
   hPct: z.number().min(0).max(1),
 });
 
+// An uploaded image or video, as the media route answered it. The handler
+// then checks that its storage owns the URL and stamps `kind` from
+// `mimeType`, so neither is taken on the client's word.
+export const attachmentSchema = z.object({
+  url: z.url({ protocol: /^https?$/ }).max(ATTACHMENT_URL_MAX_LENGTH),
+  mimeType: z.enum(ATTACHMENT_MIME_TYPES),
+  kind: z.enum(ATTACHMENT_KINDS),
+  name: z.string().trim().min(1).max(ATTACHMENT_NAME_MAX_LENGTH),
+  size: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+
+const attachmentsSchema = boundedArray(attachmentSchema, MAX_ATTACHMENTS_PER_MESSAGE).optional();
+
 // Restrict to URL-safe identifiers. The widget generates UUIDs (or a
 // Date+Math.random fallback), both of which match. Anything outside this
 // alphabet — `..`, `/`, NUL, etc. — would be a path-traversal vector wherever
@@ -167,6 +185,8 @@ export const feedbackCreateSchema = z.object({
   // this when `captureDiagnostics` is enabled; null + omitted are both
   // accepted so existing clients keep working unchanged.
   diagnostics: diagnosticsSchema.nullable().optional(),
+  // Optional uploaded images and videos (see the media route).
+  attachments: attachmentsSchema,
 });
 
 // The id of a record a request names: one the store generated (a cuid, a
@@ -177,19 +197,34 @@ const recordIdSchema = z.string().min(1).max(200);
 
 // `feedbackId` names the thread — its presence is what routes a POST here
 // rather than to `feedbackCreateSchema`.
-export const commentCreateSchema = z.object({
+export const commentCreateSchema = z
+  .object({
+    projectName: z.string().min(1).max(PROJECT_NAME_MAX_LENGTH),
+    feedbackId: recordIdSchema,
+    // Trimmed, so a whitespace-only reply is a 400 rather than an empty bubble —
+    // unless it carries attachments: a screenshot or a recording says enough.
+    body: z.string().trim().max(COMMENT_BODY_MAX_LENGTH),
+    authorName: z.string().min(1).max(IDENTITY_FIELD_MAX_LENGTH),
+    // The widget's reviewers always have an email; a dashboard user may have
+    // none on file, sent as "". Anything else must be a real address.
+    authorEmail: z.union([z.literal(""), z.email({ pattern: EMAIL_PATTERN }).max(IDENTITY_FIELD_MAX_LENGTH)]),
+    // A claim, not a fact: the handler keeps "team" only when the access
+    // policy vouches for the caller.
+    authorRole: z.enum(COMMENT_AUTHOR_ROLES).default("client"),
+    clientId: clientIdSchema,
+    // Optional uploaded images and videos (see the media route).
+    attachments: attachmentsSchema,
+  })
+  .refine((comment) => comment.body.length > 0 || (comment.attachments?.length ?? 0) > 0, {
+    path: ["body"],
+    message: "A reply needs text or an attachment",
+  });
+
+// The media route's query: the project the upload is for, and the file's name.
+export const mediaUploadQuerySchema = z.object({
   projectName: z.string().min(1).max(PROJECT_NAME_MAX_LENGTH),
-  feedbackId: recordIdSchema,
-  // Trimmed, so a whitespace-only reply is a 400 rather than an empty bubble.
-  body: z.string().trim().min(1).max(COMMENT_BODY_MAX_LENGTH),
-  authorName: z.string().min(1).max(IDENTITY_FIELD_MAX_LENGTH),
-  // The widget's reviewers always have an email; a dashboard user may have
-  // none on file, sent as "". Anything else must be a real address.
-  authorEmail: z.union([z.literal(""), z.email({ pattern: EMAIL_PATTERN }).max(IDENTITY_FIELD_MAX_LENGTH)]),
-  // A claim, not a fact: the handler keeps "team" only when the access
-  // policy vouches for the caller.
-  authorRole: z.enum(COMMENT_AUTHOR_ROLES).default("client"),
-  clientId: clientIdSchema,
+  // A display name only: the stored key is random. Clients shorten longer names.
+  name: z.string().trim().min(1).max(ATTACHMENT_NAME_MAX_LENGTH).default("attachment"),
 });
 
 export const commentDeleteSchema = z.object({

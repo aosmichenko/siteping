@@ -23,6 +23,7 @@ Types:
 export type BuiltinLocale = (typeof BUILTIN_LOCALES)[number];
 
 export interface CommentCreateInput {
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     authorRole: CommentAuthorRole;
@@ -35,6 +36,7 @@ export interface CommentPermissions {
 }
 
 export interface CommentRecord {
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     authorRole: CommentAuthorRole;
@@ -92,6 +94,7 @@ export interface FeedbackQuery {
 
 export interface FeedbackRecord {
     annotations: AnnotationRecord[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -170,10 +173,12 @@ export interface InboxSource {
     remove(id: string, projectName: string): Promise<void>;
     removeComment?(feedbackId: string, projectName: string, commentId: string): Promise<void>;
     setStatus(id: string, projectName: string, status: FeedbackStatus): Promise<InboxRecord>;
+    uploadAttachment?(file: File, projectName: string, options: InboxUploadOptions): Promise<MediaAttachment>;
 }
 
 export interface InboxState {
-    addComment(id: string, body: string, clientId?: string): Promise<void>;
+    addComment(id: string, body: string, clientId?: string, attachments?: MediaAttachment[]): Promise<void>;
+    attachments: AttachmentCapabilities | null;
     canComment: boolean;
     canDeleteComment: boolean;
     changeStatus(id: string, status: FeedbackStatus): Promise<void>;
@@ -212,6 +217,7 @@ export interface InboxState {
     total: null | number;
     type: InboxTypeFilter;
     undo(): Promise<void>;
+    uploadAttachment(file: File, options: InboxUploadOptions): Promise<MediaAttachment>;
     view: "empty" | "error" | "loading" | "ready";
 }
 
@@ -242,6 +248,7 @@ export interface ScreenshotRegion {
 }
 
 export interface SitepingCapabilities {
+    attachments?: AttachmentCapabilities | null | undefined;
     comments: boolean;
     deleteComments?: boolean | undefined;
 }
@@ -287,6 +294,17 @@ export type SitepingTheme = "auto" | "dark" | "light";
 export type TranslationKey = keyof Translations;
 
 export interface Translations {
+    "attachments.add": string;
+    "attachments.addAria": string;
+    "attachments.failed": string;
+    "attachments.label": string;
+    "attachments.open": string;
+    "attachments.remove": string;
+    "attachments.tooLarge": string;
+    "attachments.tooMany": string;
+    "attachments.unsupported": string;
+    "attachments.uploadFailed": string;
+    "attachments.uploading": string;
     "comments.delete": string;
     "comments.failed": string;
     "comments.placeholder": string;
@@ -388,6 +406,21 @@ export function useSitepingInbox(options: UseSitepingInboxOptions): InboxState;
 Referenced, not exported:
 
 ```ts
+const ATTACHMENT_KINDS: readonly [
+    "image",
+    "video"
+];
+
+const ATTACHMENT_MIME_TYPES: readonly [
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+    "video/mp4",
+    "video/webm",
+    "video/quicktime"
+];
+
 interface AnnotationCreateInput {
     anchorKey?: null | string | undefined;
     cssSelector: string;
@@ -434,6 +467,17 @@ interface AnnotationRecord {
     xpath: string;
     yPct: number;
 }
+
+interface AttachmentCapabilities {
+    maxImageBytes: number;
+    maxPerMessage: number;
+    maxVideoBytes: number;
+    mimeTypes: AttachmentMimeType[];
+}
+
+type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
+
+type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
 
 const BUILTIN_LOCALES: readonly [
     "en",
@@ -483,6 +527,7 @@ type ConsoleDiagnosticLevel = (typeof CONSOLE_DIAGNOSTIC_LEVELS)[number];
 
 interface FeedbackCreateInput {
     annotations: AnnotationCreateInput[];
+    attachments?: MediaAttachment[] | undefined;
     authorEmail: string;
     authorName: string;
     clientId: string;
@@ -516,6 +561,20 @@ type FeedbackUpdateInput = {
     resolvedAt: null;
     status: OpenFeedbackStatus;
 };
+
+interface InboxUploadOptions {
+    mimeType: AttachmentMimeType;
+    onProgress?: ((fraction: number) => void) | undefined;
+    signal?: AbortSignal | undefined;
+}
+
+interface MediaAttachment {
+    kind: AttachmentKind;
+    mimeType: AttachmentMimeType;
+    name: string;
+    size: number;
+    url: string;
+}
 
 interface NetworkDiagnosticEntry {
     durationMs: number;

@@ -14,6 +14,9 @@
  *   /               → a page running the widget in HTTP mode against it.
  *   /inbox          → `<SitepingInbox />` (dashboard) against the same API,
  *                     bundled with esbuild at startup.
+ *   /api/siteping/media/<key> → attachments uploaded through /api/siteping,
+ *                     kept in memory (`createMediaStorage`), served with
+ *                     byte ranges (`createMediaServeHandler`).
  *   /__e2e/webhook  → generic-webhook receiver; GET /__e2e/webhooks lists
  *                     what it received, for assertions.
  *
@@ -22,7 +25,7 @@
  * and specs can run in parallel against the shared store.
  *
  * Requires `bun run build` (widget, dashboard, adapter-prisma and the
- * @siteping/server it imports, adapter-memory).
+ * @siteping/server it imports, adapter-memory, screenshot-storage).
  */
 import { existsSync, readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -40,9 +43,15 @@ const pkg = (name) => join(root, "packages", name);
 // its own dependencies (zod, react, esbuild) from the package that owns them.
 const { createSitepingHandler } = await import(pathToFileURL(join(pkg("adapter-prisma"), "dist/index.js")).href);
 const { MemoryStore } = await import(pathToFileURL(join(pkg("adapter-memory"), "dist/index.js")).href);
+const { createMediaServeHandler, createMediaStorage } = await import(
+  pathToFileURL(join(pkg("screenshot-storage"), "dist/index.js")).href
+);
+const { createMemoryObjectStore } = await import(pathToFileURL(join(pkg("screenshot-storage"), "dist/memory.js")).href);
 const esbuild = createRequire(join(pkg("widget"), "package.json"))("esbuild");
 
 const store = new MemoryStore();
+const mediaObjects = createMemoryObjectStore({ publicBaseUrl: `${ORIGIN}/api/siteping/media` });
+const mediaServe = createMediaServeHandler(mediaObjects);
 /** Bodies received by the generic webhook, in arrival order. */
 const webhookLog = [];
 
@@ -52,6 +61,8 @@ const handler = createSitepingHandler({
   // so the dashboard (PATCH/DELETE) works without auth plumbing.
   requireAuthForDestructive: false,
   webhooks: [{ url: `${ORIGIN}/__e2e/webhook`, type: "generic" }],
+  // Images and videos on feedbacks and replies (attachments.spec.ts).
+  media: { storage: createMediaStorage(mediaObjects) },
 });
 
 // A public site: visitors read and submit, only the key holder triages.
@@ -168,6 +179,7 @@ const server = createServer(async (req, res) => {
   try {
     if (url.pathname === "/api/siteping") return await callHandler(handler, req, res, url);
     if (url.pathname === "/api/siteping-keyed") return await callHandler(keyedHandler, req, res, url);
+    if (url.pathname.startsWith("/api/siteping/media/")) return await callHandler(mediaServe, req, res, url);
 
     if (url.pathname === "/__e2e/webhook" && req.method === "POST") {
       webhookLog.push(JSON.parse((await readBody(req)).toString("utf-8")));

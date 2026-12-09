@@ -1,3 +1,4 @@
+import type { AttachmentCapabilities, MediaAttachment } from "./attachments.js";
 import { type AssertEqual, type DeepReadonly, hasOwn, type Prettify, type Serialized } from "./type-utils.js";
 
 // ---------------------------------------------------------------------------
@@ -683,6 +684,12 @@ export interface FeedbackCreateInput {
    * `FeedbackRecord.diagnostics` so reviewers can replay the context.
    */
   diagnostics?: DiagnosticsSnapshot | null | undefined;
+  /**
+   * Images and videos the author attached to the message, already uploaded
+   * to the endpoint's `MediaStorage`. Stored as JSON on
+   * `FeedbackRecord.attachments`; absent or empty when there are none.
+   */
+  attachments?: MediaAttachment[] | undefined;
 }
 
 /** Input for a single annotation when creating a feedback. */
@@ -817,6 +824,13 @@ export interface FeedbackRecord {
    * diagnostics weren't enabled on the widget side.
    */
   diagnostics: DiagnosticsSnapshot | null;
+  /**
+   * Images and videos attached to the message, in the order they were
+   * attached. The bundled stores always return a list (empty when there are
+   * none); a store that predates attachments may leave it out, which reads
+   * as none.
+   */
+  attachments?: MediaAttachment[] | undefined;
 }
 
 /** A persisted annotation record returned by the store. */
@@ -892,15 +906,23 @@ export interface CommentRecord {
   /** Client-generated id — `addComment` is idempotent on it, so a retried post never duplicates a reply. */
   clientId: string;
   createdAt: Date;
+  /**
+   * Images and videos attached to the reply — see `FeedbackRecord.attachments`.
+   * A reply with attachments may have an empty `body`.
+   */
+  attachments?: MediaAttachment[] | undefined;
 }
 
 /** Input of `SitepingStore.addComment`. */
 export interface CommentCreateInput {
+  /** The reply's text — may be empty when it carries attachments. */
   body: string;
   authorName: string;
   authorEmail: string;
   authorRole: CommentAuthorRole;
   clientId: string;
+  /** Images and videos attached to the reply, already uploaded. */
+  attachments?: MediaAttachment[] | undefined;
 }
 
 /**
@@ -1249,6 +1271,11 @@ export interface FeedbackPayload {
    * captured at submit time when `captureDiagnostics` is enabled.
    */
   diagnostics?: DiagnosticsSnapshot | null | undefined;
+  /**
+   * Images and videos attached to the message — each uploaded first to the
+   * endpoint's media route, which answered with the attachment.
+   */
+  attachments?: MediaAttachment[] | undefined;
 }
 
 /** Single source of truth for console diagnostic severity levels. */
@@ -1472,8 +1499,13 @@ export type CommentResponse = Prettify<
  * those sets are closed for a whole major (see the versioning policy). A
  * server that predates it sends none: read that as 0. The OpenAPI document
  * shipped as `@siteping/server/openapi.json` describes this version.
+ *
+ * - 1: comments, permissions, capabilities.
+ * - 2: media attachments — the upload route (a `POST` whose body is an
+ *   image or a video), `attachments` on feedbacks and comments, and
+ *   `capabilities.attachments`.
  */
-export const SITEPING_PROTOCOL_VERSION = 1;
+export const SITEPING_PROTOCOL_VERSION = 2;
 
 /** What the store behind an endpoint supports — advertised on every list response. */
 export interface SitepingCapabilities {
@@ -1485,6 +1517,12 @@ export interface SitepingCapabilities {
    * leaves it out.
    */
   deleteComments?: boolean | undefined;
+  /**
+   * What the endpoint accepts as attachments, or `null` when it takes none
+   * (no media storage). Sent by `@siteping/server` from protocol 2; absent
+   * from older servers and in store mode: no attachments then.
+   */
+  attachments?: AttachmentCapabilities | null | undefined;
 }
 
 /** Paginated `FeedbackResponse` shape returned by the API. */

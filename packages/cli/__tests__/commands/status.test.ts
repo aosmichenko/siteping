@@ -51,6 +51,7 @@ model SitepingFeedback {
   screenshotUrl String?             @db.Text
   screenshotRegion Json?
   diagnostics   Json?
+  attachments   Json?
   viewport      String
   userAgent     String
   authorName    String
@@ -105,6 +106,7 @@ model SitepingComment {
   authorRole  String           @default("client")
   clientId    String           @unique
   createdAt   DateTime         @default(now())
+  attachments Json?
 
   @@index([feedbackId, createdAt])
 }
@@ -220,6 +222,7 @@ model SitepingFeedback {
   screenshotUrl String?             @db.Text
   screenshotRegion Json?
   diagnostics   Json?
+  attachments   Json?
   viewport      String
   userAgent     String
   authorName    String
@@ -273,6 +276,7 @@ model SitepingComment {
   authorRole  String           @default("client")
   clientId    String           @unique
   createdAt   DateTime         @default(now())
+  attachments Json?
 
   @@index([feedbackId, createdAt])
 }

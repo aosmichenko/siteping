@@ -165,6 +165,19 @@ export const ru: Translations = {
   "comments.full": "Обсуждение заполнено.",
   "comments.team": "Команда",
 
+  // Attachments
+  "attachments.label": "Вложения",
+  "attachments.add": "Прикрепить",
+  "attachments.addAria": "Прикрепить изображения или видео",
+  "attachments.remove": "Удалить {name}",
+  "attachments.uploading": "Загрузка…",
+  "attachments.failed": "Не удалось загрузить, нажмите, чтобы повторить",
+  "attachments.uploadFailed": "Не удалось загрузить {name}. Нажмите на файл, чтобы повторить.",
+  "attachments.unsupported": "{name}: файлы этого типа нельзя прикрепить.",
+  "attachments.tooLarge": "{name} слишком большой (макс. {size}).",
+  "attachments.tooMany": "Не больше {count} файлов в сообщении.",
+  "attachments.open": "Открыть {name}",
+
   // Keyboard shortcuts overlay
   "shortcuts.title": "Горячие клавиши",
   "shortcuts.navigate": "Навигация по отзывам",

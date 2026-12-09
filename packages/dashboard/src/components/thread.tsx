@@ -1,7 +1,22 @@
-import { COMMENT_BODY_MAX_LENGTH, type CommentRecord, type FeedbackRecord, newClientId } from "@siteping/core";
+import {
+  type AttachmentCapabilities,
+  COMMENT_BODY_MAX_LENGTH,
+  type CommentRecord,
+  type FeedbackRecord,
+  type MediaAttachment,
+  newClientId,
+} from "@siteping/core";
 import type { ReactElement, KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useCallback, useId, useRef, useState } from "react";
 import { formatAbsolute, formatRelativeTime, toDateTimeAttr } from "../format.js";
+import type { InboxUploadOptions } from "../types.js";
+import {
+  AttachButton,
+  AttachmentGallery,
+  AttachmentTiles,
+  fileDropHandlers,
+  useAttachmentPicker,
+} from "./attachments.js";
 import { useInboxUi } from "./context.js";
 import { TrashIcon } from "./icons.js";
 
@@ -19,9 +34,15 @@ interface ThreadProps {
   canComment: boolean;
   /** Whether this reply can be deleted — see `InboxState.commentPermissionsOf`. */
   canDelete: (comment: CommentRecord) => boolean;
-  onAdd: (body: string, clientId: string) => Promise<void>;
+  onAdd: (body: string, clientId: string, attachments: MediaAttachment[]) => Promise<void>;
   onDelete: (commentId: string) => Promise<void>;
+  /** What a reply may carry — `null` without attachments. See `InboxState.attachments`. */
+  attachments?: AttachmentCapabilities | null | undefined;
+  /** Upload a file for a reply — see `InboxState.uploadAttachment`. */
+  onUpload?: ((file: File, options: InboxUploadOptions) => Promise<MediaAttachment>) | undefined;
 }
+
+const NO_UPLOAD = (): Promise<MediaAttachment> => Promise.reject(new Error("[siteping] no attachments here"));
 
 /**
  * The opened feedback's discussion thread: the client's replies from the
@@ -29,7 +50,15 @@ interface ThreadProps {
  * optimistic — a reply shows once the source has stored it. Left out when
  * there is nothing to read and no way to reply.
  */
-export function Thread({ record, canComment, canDelete, onAdd, onDelete }: ThreadProps): ReactElement | null {
+export function Thread({
+  record,
+  canComment,
+  canDelete,
+  onAdd,
+  onDelete,
+  attachments = null,
+  onUpload = NO_UPLOAD,
+}: ThreadProps): ReactElement | null {
   const { t, locale } = useInboxUi();
   const titleId = useId();
   const [draft, setDraft] = useState("");
@@ -43,7 +72,9 @@ export function Thread({ record, canComment, canDelete, onAdd, onDelete }: Threa
   // One id per reply, kept across its resends: a resend of a reply that did
   // land gets the stored one back instead of adding it twice. An edited draft
   // is another reply, with an id of its own.
-  const sentRef = useRef<{ body: string; clientId: string } | null>(null);
+  const sentRef = useRef<{ body: string; files: string; clientId: string } | null>(null);
+  const capabilities = canComment ? attachments : null;
+  const picker = useAttachmentPicker(capabilities, onUpload);
   const comments = record.comments ?? [];
   if (!canComment && comments.length === 0) return null;
 
@@ -76,11 +107,18 @@ export function Thread({ record, canComment, canDelete, onAdd, onDelete }: Threa
   // focus): the handlers ignore what comes in meanwhile.
   const send = async (): Promise<void> => {
     const body = draft.trim();
-    if (busy || !body) return;
-    if (sentRef.current?.body !== body) sentRef.current = { body, clientId: newClientId() };
+    const files = picker.attachments();
+    // Text, files or both — never while a file is still uploading.
+    if (busy || picker.busy || (!body && files.length === 0)) return;
+    // Other files make another reply, as edited text does.
+    const filesKey = files.map((file) => file.url).join("\n");
+    if (sentRef.current?.body !== body || sentRef.current.files !== filesKey) {
+      sentRef.current = { body, files: filesKey, clientId: newClientId() };
+    }
     const { clientId } = sentRef.current;
-    if (!(await run(() => onAdd(body, clientId)))) return;
+    if (!(await run(() => onAdd(body, clientId, files)))) return;
     setDraft("");
+    picker.clear();
     sentRef.current = null;
     inputRef.current?.focus();
   };
@@ -159,7 +197,8 @@ export function Thread({ record, canComment, canDelete, onAdd, onDelete }: Threa
                 </button>
               </div>
             ) : null}
-            <p className="spd-message">{comment.body}</p>
+            {comment.body ? <p className="spd-message">{comment.body}</p> : null}
+            <AttachmentGallery attachments={comment.attachments} />
           </li>
         ))}
       </ol>
@@ -177,16 +216,21 @@ export function Thread({ record, canComment, canDelete, onAdd, onDelete }: Threa
             readOnly={busy}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={handleKeyDown}
+            {...(capabilities ? fileDropHandlers(picker, !busy) : {})}
           />
-          <button
-            type="button"
-            className="spd-btn-primary"
-            aria-busy={busy}
-            aria-disabled={busy}
-            onClick={() => void send()}
-          >
-            {t("comments.send")}
-          </button>
+          {capabilities ? <AttachmentTiles picker={picker} disabled={busy} /> : null}
+          <div className="spd-thread-actions">
+            {capabilities ? <AttachButton picker={picker} capabilities={capabilities} disabled={busy} /> : null}
+            <button
+              type="button"
+              className="spd-btn-primary"
+              aria-busy={busy}
+              aria-disabled={busy || picker.busy}
+              onClick={() => void send()}
+            >
+              {t("comments.send")}
+            </button>
+          </div>
         </div>
       ) : null}
       {/* The count, in a status of its own, is read out when a reply comes in

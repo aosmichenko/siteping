@@ -72,6 +72,18 @@ export const de: Translations = {
   "comments.send": "Senden",
   "comments.delete": "Antwort löschen",
   "comments.failed": "Etwas ist schiefgelaufen. Bitte erneut versuchen.",
+  // Attachments
+  "attachments.label": "Anhänge",
+  "attachments.add": "Anhängen",
+  "attachments.addAria": "Bilder oder Videos anhängen",
+  "attachments.remove": "{name} entfernen",
+  "attachments.uploading": "Wird hochgeladen…",
+  "attachments.failed": "Upload fehlgeschlagen, zum Wiederholen klicken",
+  "attachments.uploadFailed": "{name} konnte nicht hochgeladen werden. Zum Wiederholen anklicken.",
+  "attachments.unsupported": "{name}: Dieser Dateityp kann nicht angehängt werden.",
+  "attachments.tooLarge": "{name} ist zu groß (max. {size}).",
+  "attachments.tooMany": "Höchstens {count} Dateien pro Nachricht.",
+  "attachments.open": "{name} öffnen",
 
   // Keyboard hints
   "hints.navigate": "navigieren",

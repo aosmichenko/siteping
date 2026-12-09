@@ -34,6 +34,7 @@
         "@siteping/adapter-localstorage": "workspace:*",
         "@siteping/adapter-memory": "workspace:*",
         "@siteping/dashboard": "workspace:*",
+        "@siteping/screenshot-storage": "workspace:*",
         "@siteping/server": "workspace:*",
         "@siteping/widget": "workspace:*",
         "fumadocs-core": "^16.17.8",

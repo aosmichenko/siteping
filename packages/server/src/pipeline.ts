@@ -136,6 +136,33 @@ async function readText(request: Request, maxBytes: number): Promise<string | nu
   return text + decoder.decode();
 }
 
+/**
+ * A request body as bytes, or `null` past `maxBytes` — bounded like
+ * {@link readText}: refused on its `Content-Length`, counted as it streams.
+ */
+async function readBytes(request: Request, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+  if (Number(request.headers.get("Content-Length")) > maxBytes) return null;
+  if (!request.body) return new Uint8Array(0);
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
+    received += chunk.value.byteLength;
+    if (received > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(chunk.value);
+  }
+  const bytes = new Uint8Array(received);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return bytes;
+}
+
 /** `text` parsed as JSON, or `null` when it is not JSON. */
 function parseJson(text: string): unknown {
   try {
@@ -357,6 +384,14 @@ export function createPipeline<Principal>({
     },
 
     readJson,
+
+    /**
+     * Read a raw body of at most `maxBytes` — `null` past it. A body that
+     * cannot be read (already consumed, a broken stream) reads as empty.
+     */
+    readBytes(scope: Scope<Principal>, maxBytes: number): Promise<Uint8Array<ArrayBuffer> | null> {
+      return readBytes(scope.context.request, maxBytes).catch(() => new Uint8Array(0));
+    },
 
     /** Read and validate a JSON body. */
     async readBody<Output>(scope: Scope<Principal>, schema: Schema<Output>): Promise<Step<Output>> {

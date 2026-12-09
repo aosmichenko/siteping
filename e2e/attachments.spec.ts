@@ -1,0 +1,211 @@
+import { fileURLToPath } from "node:url";
+import { type APIRequestContext, expect, type Page, type TestInfo, test } from "@playwright/test";
+import type { FeedbackResponse, FeedbackResponseList, MediaAttachment } from "../packages/core/src/index.js";
+
+/**
+ * Image and video attachments, end to end — the widget's feedback form and
+ * reply box, and the inbox's, against the real handler with a media storage
+ * (see `stack-server.mjs`): pick files, upload them, send, and see them
+ * rendered back — the video actually loading, over byte ranges.
+ */
+
+const ORIGIN = "http://localhost:3998";
+const API = `${ORIGIN}/api/siteping`;
+const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/media/${name}`, import.meta.url));
+const PNG = fixture("shot.png");
+
+function projectFor(testInfo: TestInfo): string {
+  return `attach-${testInfo.project.name}-${testInfo.testId}-${testInfo.repeatEachIndex}-${testInfo.retry}`;
+}
+
+async function listFeedbacks(request: APIRequestContext, projectName: string): Promise<FeedbackResponse[]> {
+  const res = await request.get(`${API}?projectName=${encodeURIComponent(projectName)}&limit=100`);
+  expect(res.ok()).toBe(true);
+  return ((await res.json()) as FeedbackResponseList).feedbacks;
+}
+
+/** The video fixture this browser plays: Playwright's Chromium has no H.264. */
+async function playableVideo(page: Page): Promise<{ path: string; name: string }> {
+  const mp4 = await page.evaluate(() => document.createElement("video").canPlayType('video/mp4; codecs="avc1.42E01E"'));
+  return mp4 ? { path: fixture("clip.mp4"), name: "clip.mp4" } : { path: fixture("clip.webm"), name: "clip.webm" };
+}
+
+async function openWidgetPage(page: Page, project: string): Promise<void> {
+  await page.goto(`${ORIGIN}/?${new URLSearchParams({ project })}`);
+  await page.waitForFunction(() => !!document.querySelector("siteping-widget")?.shadowRoot?.querySelector(".sp-fab"));
+}
+
+async function clickInShadow(page: Page, selector: string): Promise<void> {
+  await page.waitForFunction(
+    (sel) => !!document.querySelector("siteping-widget")?.shadowRoot?.querySelector(sel),
+    selector,
+  );
+  await page.evaluate((sel) => {
+    document.querySelector("siteping-widget")?.shadowRoot?.querySelector<HTMLElement>(sel)?.click();
+  }, selector);
+}
+
+/** Whether the `<video>` matching `selector` (in the widget's shadow root, or the page) loaded its metadata. */
+function videoLoaded(page: Page, selector: string, inShadow: boolean): Promise<boolean> {
+  return page.evaluate(
+    ({ sel, shadow }) => {
+      const root = shadow ? document.querySelector("siteping-widget")?.shadowRoot : document;
+      const video = root?.querySelector<HTMLVideoElement>(sel);
+      return !!video && video.readyState >= HTMLMediaElement.HAVE_METADATA && video.duration > 0;
+    },
+    { sel: selector, shadow: inShadow },
+  );
+}
+
+test.describe("Attachments", () => {
+  test("the feedback form uploads an image and a video, and the panel shows and plays them", async ({
+    page,
+    request,
+  }, testInfo) => {
+    const project = projectFor(testInfo);
+    await openWidgetPage(page, project);
+    const video = await playableVideo(page);
+
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="annotate"]');
+    await page.waitForFunction(() => !!document.querySelector("div[style*='crosshair']"));
+    const box = await page.locator("#target-element").boundingBox();
+    if (!box) throw new Error("#target-element has no box");
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 210, box.y + 50, { steps: 5 });
+    await page.mouse.up();
+
+    // The form learned from the list that the server takes files.
+    const attach = page.getByRole("button", { name: "Attach images or videos" });
+    await expect(attach).toBeVisible();
+    await page.click("button[data-type='bug']");
+    await page.fill("textarea", "The hero overlaps the header");
+    const uploads = page.waitForResponse(
+      (r) => r.url().startsWith(API) && r.request().headers()["content-type"]?.startsWith("video/") === true,
+    );
+    await page.locator('input[type="file"]').setInputFiles([PNG, video.path]);
+    expect((await uploads).status()).toBe(201);
+
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await expect(send).toBeEnabled();
+    const posted = page.waitForResponse(
+      (r) =>
+        r.url() === API &&
+        r.request().method() === "POST" &&
+        r.request().postData()?.includes('"annotations"') === true,
+    );
+    await send.click();
+    const created = (await (await posted).json()) as FeedbackResponse;
+    expect(created.attachments?.map((a) => [a.kind, a.name])).toEqual([
+      ["image", "shot.png"],
+      ["video", video.name],
+    ]);
+
+    const [stored] = await listFeedbacks(request, project);
+    expect(stored?.attachments).toHaveLength(2);
+    for (const attachment of stored?.attachments ?? []) {
+      expect(attachment.url.startsWith(`${API}/media/siteping-media-`)).toBe(true);
+    }
+
+    // The panel's detail view: the image, and the video — which loads.
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="chat"]');
+    await clickInShadow(page, ".sp-card");
+    await page.waitForFunction(
+      () => !!document.querySelector("siteping-widget")?.shadowRoot?.querySelector(".sp-detail .sp-attachment-image"),
+    );
+    await expect.poll(() => videoLoaded(page, ".sp-detail .sp-attachment-video", true), { timeout: 10_000 }).toBe(true);
+  });
+
+  test("a reply can be a video alone, from the widget; the inbox shows it and answers with an image", async ({
+    page,
+    request,
+  }, testInfo) => {
+    const project = projectFor(testInfo);
+    const seeded = await request.post(API, {
+      data: {
+        projectName: project,
+        type: "question",
+        message: "Which font size?",
+        url: "/",
+        viewport: "1280x720",
+        userAgent: "e2e",
+        authorName: "Seeder",
+        authorEmail: "seed@example.com",
+        annotations: [],
+        clientId: `seed-${Math.random().toString(36).slice(2)}`,
+      },
+    });
+    expect(seeded.status()).toBe(201);
+
+    await openWidgetPage(page, project);
+    const video = await playableVideo(page);
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="chat"]');
+    await clickInShadow(page, ".sp-card");
+    await page.waitForFunction(
+      () => !!document.querySelector("siteping-widget")?.shadowRoot?.querySelector(".sp-detail textarea"),
+    );
+    // The reply box's file input lives in the shadow root, beside its tray.
+    const uploaded = page.waitForResponse(
+      (r) => r.url().startsWith(API) && r.request().headers()["content-type"]?.startsWith("video/") === true,
+    );
+    await page.locator("siteping-widget").locator('.sp-detail input[type="file"]').setInputFiles(video.path);
+    expect((await uploaded).status()).toBe(201);
+    const replied = page.waitForResponse(
+      (r) =>
+        r.url() === API && r.request().method() === "POST" && r.request().postData()?.includes("feedbackId") === true,
+    );
+    // Wait for the tile to settle, then send with no text at all.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            !!document
+              .querySelector("siteping-widget")
+              ?.shadowRoot?.querySelector<HTMLElement>(".sp-thread-tray [role='listitem']")
+              ?.title.includes("KB"),
+        ),
+      )
+      .toBe(true);
+    await clickInShadow(page, ".sp-thread-foot .sp-btn-primary");
+    expect((await replied).status()).toBe(201);
+    await expect
+      .poll(() => videoLoaded(page, ".sp-comment .sp-attachment-video", true), { timeout: 10_000 })
+      .toBe(true);
+
+    // The inbox: the reviewer's video in the thread, and a reply with an image.
+    await page.goto(`${ORIGIN}/inbox?${new URLSearchParams({ project, author: "Studio" })}`);
+    await page.locator(".spd-list").waitFor();
+    await page.locator(".spd-list").focus();
+    await page.keyboard.press("j");
+    await page.keyboard.press("Enter");
+    const drawer = page.getByRole("region", { name: /Feedback details/ });
+    await expect
+      .poll(() => videoLoaded(page, ".spd-comment .spd-attachment-video", false), { timeout: 10_000 })
+      .toBe(true);
+
+    await drawer.getByRole("textbox", { name: "Reply to the client…" }).fill("Like this?");
+    const imageUpload = page.waitForResponse(
+      (r) => r.url().startsWith(API) && r.request().headers()["content-type"] === "image/png",
+    );
+    await drawer.locator('input[type="file"]').setInputFiles(PNG);
+    expect((await imageUpload).status()).toBe(201);
+    await expect(drawer.locator(".spd-attach-tile[data-state='done']")).toHaveCount(1);
+    const answered = page.waitForResponse(
+      (r) =>
+        r.url() === API && r.request().method() === "POST" && r.request().postData()?.includes("feedbackId") === true,
+    );
+    await drawer.getByRole("button", { name: "Send" }).click();
+    expect((await answered).status()).toBe(201);
+    await expect(drawer.locator(".spd-comment .spd-attachment-image")).toHaveCount(1);
+
+    const [stored] = await listFeedbacks(request, project);
+    const thread = stored?.comments?.map((c) => [c.body, c.attachments?.map((a: MediaAttachment) => a.kind)]);
+    expect(thread).toEqual([
+      ["", ["video"]],
+      ["Like this?", ["image"]],
+    ]);
+  });
+});

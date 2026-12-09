@@ -1,4 +1,5 @@
 import { MemoryStore } from "@siteping/adapter-memory";
+import { clearMedia } from "./media-store";
 import { seedDemoStore } from "./seed";
 
 const RESET_INTERVAL_MS = 10 * 60 * 1000; // 10 minutes
@@ -11,6 +12,7 @@ if (!g.__sitepingStore) {
   void seedDemoStore(store);
   setInterval(() => {
     store.clear();
+    void clearMedia();
     void seedDemoStore(store);
   }, RESET_INTERVAL_MS);
 }

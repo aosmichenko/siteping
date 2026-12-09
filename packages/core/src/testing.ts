@@ -15,6 +15,7 @@
  */
 
 import { beforeEach, describe, expect, it } from "vitest";
+import type { MediaAttachment } from "./attachments.js";
 import { toStorableText } from "./text.js";
 import type { CommentCreateInput, DiagnosticsSnapshot, FeedbackCreateInput, SitepingStore } from "./types.js";
 import {
@@ -80,6 +81,24 @@ function commentInput(overrides?: Partial<CommentCreateInput>): CommentCreateInp
     ...overrides,
   };
 }
+
+/** Two uploaded files, in the order they were attached. */
+const ATTACHMENTS: MediaAttachment[] = [
+  {
+    url: "https://media.example.com/siteping-media-0123456789abcdef0123456789abcdef.png",
+    mimeType: "image/png",
+    kind: "image",
+    name: "header overlap.png",
+    size: 48_213,
+  },
+  {
+    url: "https://media.example.com/siteping-media-fedcba9876543210fedcba9876543210.mp4",
+    mimeType: "video/mp4",
+    kind: "video",
+    name: "checkout-bug.mp4",
+    size: 7_340_032,
+  },
+];
 
 const MINIMAL_ANNOTATION = {
   cssSelector: "div",
@@ -225,6 +244,13 @@ export function testSitepingStore(
         const region = { xPct: 0.1234, yPct: 0.5678, wPct: 0.25, hPct: 0.125 };
         const record = await store.createFeedback(createInput({ screenshotRegion: region }));
         expect(record.screenshotRegion).toEqual(region);
+      });
+
+      it("persists attachments in order, and none as an empty list", async () => {
+        const record = await store.createFeedback(createInput({ attachments: ATTACHMENTS }));
+        expect(record.attachments).toEqual(ATTACHMENTS);
+        const plain = await store.createFeedback(createInput());
+        expect(plain.attachments).toEqual([]);
       });
 
       it("persists screenshotRegion as null when omitted", async () => {
@@ -549,7 +575,7 @@ export function testSitepingStore(
           network: [],
         };
         const created = await store.createFeedback(
-          createInput({ clientId: "round-trip", screenshotRegion, diagnostics }),
+          createInput({ clientId: "round-trip", screenshotRegion, diagnostics, attachments: ATTACHMENTS }),
         );
 
         for (const record of await reread("round-trip")) {
@@ -557,6 +583,7 @@ export function testSitepingStore(
           expect(record?.annotations).toEqual(created.annotations);
           expect(record?.screenshotRegion).toEqual(screenshotRegion);
           expect(record?.diagnostics).toEqual(diagnostics);
+          expect(record?.attachments).toEqual(ATTACHMENTS);
         }
       });
 
@@ -984,6 +1011,21 @@ export function testSitepingStore(
         for (const thread of await threadsOf("empty-thread")) expect(thread).toEqual([]);
       });
 
+      it("keeps a reply's attachments on its answer and on every read, an empty body allowed (when implemented)", async () => {
+        if (!store.addComment) return;
+
+        const fb = await store.createFeedback(createInput({ clientId: "attached-thread" }));
+        const reply = await store.addComment(fb.id, commentInput({ body: "", attachments: ATTACHMENTS }));
+        const plain = await store.addComment(fb.id, commentInput());
+
+        expect(reply.body).toBe("");
+        expect(reply.attachments).toEqual(ATTACHMENTS);
+        expect(plain.attachments).toEqual([]);
+        for (const thread of await threadsOf("attached-thread")) {
+          expect(thread?.map((comment) => comment.attachments)).toEqual([ATTACHMENTS, []]);
+        }
+      });
+
       it("appends comments oldest first and returns the thread on every read (when implemented)", async () => {
         if (!store.addComment) return;
 
@@ -1006,6 +1048,7 @@ export function testSitepingStore(
           authorRole: "client",
           clientId: "c-first",
           createdAt: expect.any(Date),
+          attachments: [],
         });
         expect(second.id).not.toBe(first.id);
         expect(second.authorEmail).toBe("");

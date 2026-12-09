@@ -73,6 +73,18 @@ export const it: Translations = {
   "comments.send": "Invia",
   "comments.delete": "Elimina risposta",
   "comments.failed": "Si è verificato un errore. Riprova.",
+  // Attachments
+  "attachments.label": "Allegati",
+  "attachments.add": "Allega",
+  "attachments.addAria": "Allega immagini o video",
+  "attachments.remove": "Rimuovi {name}",
+  "attachments.uploading": "Caricamento…",
+  "attachments.failed": "Caricamento non riuscito, fai clic per riprovare",
+  "attachments.uploadFailed": "Impossibile caricare {name}. Fai clic per riprovare.",
+  "attachments.unsupported": "{name}: questo tipo di file non può essere allegato.",
+  "attachments.tooLarge": "{name} è troppo grande (max {size}).",
+  "attachments.tooMany": "Al massimo {count} file per messaggio.",
+  "attachments.open": "Apri {name}",
 
   // Keyboard hints
   "hints.navigate": "naviga",

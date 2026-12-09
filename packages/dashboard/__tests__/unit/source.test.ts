@@ -134,6 +134,7 @@ describe("createEndpointSource — list()", () => {
     expect((await advertised.list({ projectName: "demo" })).capabilities).toEqual({
       comments: true,
       deleteComments: true,
+      attachments: null,
     });
 
     const appendOnly = createEndpointSource({
@@ -143,12 +144,14 @@ describe("createEndpointSource — list()", () => {
     expect((await appendOnly.list({ projectName: "demo" })).capabilities).toEqual({
       comments: true,
       deleteComments: false,
+      attachments: null,
     });
 
     const legacy = createEndpointSource({ endpoint: ENDPOINT, fetchFn: jsonFetch({ feedbacks: [], total: 0 }) });
     expect((await legacy.list({ projectName: "demo" })).capabilities).toEqual({
       comments: false,
       deleteComments: false,
+      attachments: null,
     });
   });
 
