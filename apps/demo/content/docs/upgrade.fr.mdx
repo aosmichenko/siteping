@@ -202,7 +202,9 @@ Un schéma MySQL synchronisé par une CLI antérieure garde des colonnes `VARCHA
 
 `siteping_feedbacks` et `siteping_comments` gagnent une colonne `attachments` (`jsonb NOT NULL DEFAULT '[]'` sur PostgreSQL, `text` JSON `NOT NULL DEFAULT '[]'` sur libSQL), lue par chaque liste : générez et appliquez la migration **avant** de déployer. Voir [Pièces jointes](/fr/docs/attachments).
 
-Avec Prisma, `npx @siteping/cli sync` ajoute les mêmes colonnes (`Json?`). D'ici là, `PrismaStore` ne garde aucune pièce jointe et l'option `media` du serveur refuse de démarrer ; rien d'autre ne change.
+Un déploiement qui part avant sa migration fait échouer chaque liste ; l'erreur que journalise le handler nomme les commandes `drizzle-kit` à lancer.
+
+Avec Prisma, `npx @siteping/cli sync` ajoute les mêmes colonnes (`Json?`). D'ici là, `PrismaStore` ne garde aucune pièce jointe et l'option `media` du serveur refuse de démarrer ; rien d'autre ne change. Un client généré depuis le schéma synchronisé mais déployé avant `npx prisma db push` répond `A SitePing column is missing…`, ce qu'affiche `npx @siteping/cli doctor`.
 
 ## Les stores personnalisés
 

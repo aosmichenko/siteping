@@ -34,6 +34,23 @@ describe("createSitepingHandler — @siteping/server options", () => {
     });
   });
 
+  it("answers Prisma's missing-column error with the sync hint — a synced client deployed before the migration", async () => {
+    const prisma = fakePrisma();
+    const missingColumn = Object.assign(new Error("The column `SitepingComment.attachments` does not exist"), {
+      code: "P2022",
+    });
+    vi.spyOn(prisma.sitepingFeedback, "findMany").mockRejectedValue(missingColumn);
+    const handler = createSitepingHandler({ prisma, logger: silentLogger() });
+
+    const response = await handler.GET(new Request(LIST));
+
+    expect(response.status).toBe(500);
+    expect(await response.json()).toEqual({
+      error:
+        "A SitePing column is missing. Run 'npx @siteping/cli sync', then 'npx prisma db push' (or apply your migrations).",
+    });
+  });
+
   it("lets a describeError hint win over the Prisma one", async () => {
     const handler = createSitepingHandler({
       prisma: prismaWithoutTable(),

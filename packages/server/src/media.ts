@@ -1,12 +1,6 @@
 import {
-  ATTACHMENT_MIME_TYPES,
   type AttachmentCapabilities,
   type AttachmentMimeType,
-  attachmentKindOf,
-  DEFAULT_MAX_IMAGE_ATTACHMENT_BYTES,
-  DEFAULT_MAX_VIDEO_ATTACHMENT_BYTES,
-  isAttachmentMimeType,
-  MAX_ATTACHMENTS_PER_MESSAGE,
   type MediaAttachment,
   type MediaStorage,
   SCREENSHOT_DELETE_CONCURRENCY,
@@ -14,8 +8,17 @@ import {
   type SitepingStore,
   settleWithConcurrencyLimit,
 } from "@siteping/core";
+import {
+  ATTACHMENT_MIME_TYPES,
+  attachmentKindOf,
+  DEFAULT_MAX_IMAGE_ATTACHMENT_BYTES,
+  DEFAULT_MAX_VIDEO_ATTACHMENT_BYTES,
+  isAttachmentMimeType,
+  MAX_ATTACHMENTS_PER_MESSAGE,
+} from "@siteping/core/attachments";
 import { ERROR_MESSAGES } from "./constants.js";
 import type { SitepingMediaOptions } from "./options.js";
+import { type ResolvedUploadLimit, resolveUploadLimit } from "./upload-limit.js";
 
 /** `SitepingMediaOptions` with every default applied, checked once at startup. */
 export interface ResolvedMedia {
@@ -23,6 +26,8 @@ export interface ResolvedMedia {
   mimeTypes: ReadonlyArray<AttachmentMimeType>;
   maxImageBytes: number;
   maxVideoBytes: number;
+  /** The upload budget, `null` when turned off. */
+  uploadLimit: ResolvedUploadLimit | null;
 }
 
 function assertByteLimit(name: string, value: number): void {
@@ -75,7 +80,13 @@ export function resolveMedia(media: SitepingMediaOptions | undefined, store: Sit
         (unknown === undefined ? ", got none." : `, got "${unknown}".`),
     );
   }
-  return { storage, mimeTypes: Object.freeze(accepted as AttachmentMimeType[]), maxImageBytes, maxVideoBytes };
+  return {
+    storage,
+    mimeTypes: Object.freeze(accepted as AttachmentMimeType[]),
+    maxImageBytes,
+    maxVideoBytes,
+    uploadLimit: resolveUploadLimit(media.uploadLimit),
+  };
 }
 
 /** `capabilities.attachments` of a list response. */

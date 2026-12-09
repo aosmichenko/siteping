@@ -46,6 +46,8 @@ export type {
   SitepingProjectContext,
   SitepingRequestContext,
 } from "./options.js";
+export type { UploadLimiter, UploadLimitOptions } from "./upload-limit.js";
+export { createMemoryUploadLimiter } from "./upload-limit.js";
 export type { FeedbackDeleteInput, FeedbackPatchInput, GetQueryInput, ValidationIssue } from "./validation.js";
 export type {
   DiscordWebhookPayload,

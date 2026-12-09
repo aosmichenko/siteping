@@ -975,12 +975,18 @@ function takesWarnings(logger: unknown): logger is SitepingWarnLogger {
 }
 
 /**
- * Setup hint for Prisma's "table does not exist" error (P2021) — any SitePing
- * table: a client generated after `sync` also reads `SitepingComment`.
+ * Setup hints for a database behind its schema: Prisma's "table does not
+ * exist" (P2021) — any SitePing table: a client generated after `sync` also
+ * reads `SitepingComment` — and "column does not exist" (P2022): a client
+ * generated from a synced schema, deployed before the database was migrated
+ * (the `attachments` columns, after an upgrade).
  */
 function describePrismaError(error: unknown): string | undefined {
   if (hasOwn(error, "code") && error.code === "P2021") {
     return "A SitePing table is missing. Run 'npx prisma db push' (or apply your migrations) to create it.";
+  }
+  if (hasOwn(error, "code") && error.code === "P2022") {
+    return "A SitePing column is missing. Run 'npx @siteping/cli sync', then 'npx prisma db push' (or apply your migrations).";
   }
   return undefined;
 }

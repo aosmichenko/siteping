@@ -8,6 +8,7 @@ import type {
   SitepingLogger,
   SitepingStore,
 } from "@siteping/core";
+import type { UploadLimitOptions } from "./upload-limit.js";
 import type { WebhookConfig } from "./webhooks.js";
 
 /** HTTP methods served by `createSitepingHandler`. */
@@ -181,6 +182,14 @@ export interface SitepingMediaOptions {
   maxImageBytes?: number | undefined;
   /** Largest video accepted, in bytes — 100 MiB by default. */
   maxVideoBytes?: number | undefined;
+  /**
+   * The upload budget: 500 uploads and 2 GiB per project and hour by
+   * default, counted in this process. Past it, the media route answers `429`
+   * with `Retry-After`. Uploads the access policy lets speak as the team
+   * (the `apiKey`, `canCommentAsTeam`) are not counted. `false` turns it off
+   * — for a limiter you already run in front of the endpoint.
+   */
+  uploadLimit?: UploadLimitOptions | false | undefined;
 }
 
 /** Options shared by both access policies. */

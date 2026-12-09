@@ -61,6 +61,7 @@ export const ERROR_MESSAGES = {
   attachmentEmpty: "The file is empty",
   attachmentTooLarge: "The file is too large",
   attachmentNotOwned: "An attachment was not uploaded to this server",
+  tooManyUploads: "Too many uploads, try again later",
   internalServerError: "Internal server error",
 } as const;
 

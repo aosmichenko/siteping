@@ -14,7 +14,7 @@
  * plus its storage specifics.
  */
 
-import { type AttachmentScope, attachmentUrlsIn } from "./attachments.js";
+import type { AttachmentScope } from "./attachments.js";
 import { applyFeedbackFilters } from "./filters.js";
 import type {
   AnnotationCreateInput,
@@ -126,6 +126,20 @@ export function buildFeedbackRecord(
     diagnostics: input.diagnostics ?? null,
     attachments: input.attachments ?? [],
   };
+}
+
+/**
+ * The attachment URLs a stored `attachments` value holds, whatever it is: a
+ * list of attachments as the stores write it, or anything a database
+ * returns for a corrupt or legacy row (ignored).
+ */
+export function attachmentUrlsIn(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) =>
+    typeof item === "object" && item !== null && typeof (item as { url?: unknown }).url === "string"
+      ? [(item as { url: string }).url]
+      : [],
+  );
 }
 
 // ---------------------------------------------------------------------------

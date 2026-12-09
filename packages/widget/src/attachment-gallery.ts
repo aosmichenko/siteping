@@ -5,7 +5,8 @@
  * Imported by the panel only (lazy chunk); its CSS lives in `DETAIL_CSS`.
  */
 
-import { isSafeAttachmentUrl, type MediaAttachment } from "@siteping/core";
+// A subpath, not the barrel: see attachment-tray.ts.
+import { isSafeAttachmentUrl, type MediaAttachment } from "@siteping/core/attachments";
 import { el, setText } from "./dom-utils.js";
 import { type TFunction, tWithParams } from "./i18n/index.js";
 

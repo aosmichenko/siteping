@@ -1,13 +1,11 @@
+import type { AttachmentCapabilities, AttachmentMimeType, MediaAttachment } from "@siteping/core";
 import {
-  type AttachmentCapabilities,
-  type AttachmentMimeType,
   attachmentKindOf,
   attachmentTypeOfFile,
   formatByteSize,
   isSafeAttachmentUrl,
-  type MediaAttachment,
-  reencodeImage,
-} from "@siteping/core";
+} from "@siteping/core/attachments";
+import { reencodeImage } from "@siteping/core/reencode-image";
 import type { ClipboardEvent, DragEvent, ReactElement } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { tWithParams } from "../i18n/index.js";

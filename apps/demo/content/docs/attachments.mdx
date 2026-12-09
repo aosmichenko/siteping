@@ -51,6 +51,7 @@ It answers byte ranges (`206 Partial Content`): Safari plays a `<video>` only fr
 | `mimeTypes` | every type below | The types accepted, a subset of `ATTACHMENT_MIME_TYPES` |
 | `maxImageBytes` | 10 MiB | Largest image |
 | `maxVideoBytes` | 100 MiB | Largest video |
+| `uploadLimit` | 500 uploads and 2 GiB per project and hour | The [upload budget](#upload-budget); `false` turns it off |
 
 Types: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` and `video/quicktime` (iPhone and macOS recordings). SVG is never accepted: opened directly, it runs scripts with the origin that serves it. A message carries at most 6 attachments (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
@@ -75,7 +76,27 @@ const { removed } = await sweepUnattachedMedia({ objectStore: mediaObjects, stor
 
 It lists every attachment the store references, then every media object older than `olderThanMs` (24 hours by default: a visitor may still be writing), and removes the ones no message holds. Files are matched by key, so a changed `publicBaseUrl` never makes an attached file look unattached; `dryRun: true` lists what it would remove. The object store must list its objects: the S3, filesystem, database and memory backends do.
 
-The upload route is public wherever feedback submission is (the widget posts from visitors' browsers): rate-limit `POST` in front of the endpoint, as for feedback.
+## Upload budget
+
+The upload route is as public as feedback submission (the widget posts from visitors' browsers), and every upload lands in your storage. So it has a budget: by default **500 uploads and 2 GiB per project and per hour**. Past it, an upload answers `429` with a `Retry-After`, and the visitor's tile offers a retry. Uploads from the project side (a request carrying the `apiKey`, or one your `access` policy lets speak as the team) are not counted.
+
+```ts
+media: {
+  storage,
+  uploadLimit: {
+    maxUploads: 200,
+    maxBytes: 500 * 1024 * 1024,
+    windowMs: 60 * 60 * 1000,
+    // One budget per visitor — from a header your proxy sets and overwrites:
+    key: (request) => request.headers.get("CF-Connecting-IP") ?? "unknown",
+  },
+},
+```
+
+- **The key** defaults to the project: every visitor of a project shares its budget, which bounds what reaches your storage however many addresses an abuser uses — at the price of letting one visitor spend the project's budget. A per-visitor key reads the address your proxy puts in a header (`CF-Connecting-IP` behind Cloudflare, `X-Real-IP` behind your nginx). Never a header the client may set itself (a bare `X-Forwarded-For` without a proxy that overwrites it): each request would bring a fresh budget.
+- **The bytes** an upload counts are the ones it announces (`Content-Length`), checked before a byte is read; an upload without one counts as the largest file of its kind.
+- **The counts live in the process** (`createMemoryUploadLimiter`). Behind several instances (serverless, a cluster) each keeps its own: pass `limiter`, an object with `take(key, bytes)` returning `null` to let the upload through or the milliseconds until a retry may pass, over Redis, Upstash or your database.
+- `uploadLimit: false` turns it off, for a limiter you already run in front of the endpoint. Feedback and reply `POST`s are not budgeted: rate-limit them in front of the endpoint, as before.
 
 ## In the widget and the dashboard
 
@@ -101,7 +122,7 @@ Slack and Discord messages say what a feedback or a reply carries (`2 images, 1 
 | `name` | `string` | The file name, 1 to 200 characters, for display |
 | `size` | `number` | Bytes |
 
-Feedbacks and comments carry `attachments`, a list in the order they were attached: `[]` when there are none. The stores keep it in an `attachments` JSON column on both tables — run `npx @siteping/cli sync` (Prisma), or migrate (Drizzle: `jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, `text NOT NULL DEFAULT '[]'` on SQLite; see the [upgrade guide](/docs/upgrade#sitepingadapter-drizzle)).
+Feedbacks and comments carry `attachments`, a list in the order they were attached: `[]` when there are none. The stores keep it in an `attachments` JSON column on both tables — run `npx @siteping/cli sync` (Prisma), or migrate (Drizzle: `jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, `text NOT NULL DEFAULT '[]'` on SQLite; see the [upgrade guide](/docs/upgrade#sitepingadapter-drizzle)). A database deployed without the column says so: Prisma answers `A SitePing column is missing. Run 'npx @siteping/cli sync', then 'npx prisma db push'…` (which `npx @siteping/cli doctor` prints), and the Drizzle store's logged error names the `drizzle-kit` migration to run.
 
 ## HTTP API
 
@@ -124,6 +145,7 @@ It answers `201` with the attachment, which the message with that `clientId` the
 |---|---|
 | `400` | No `projectName` or `clientId`, or an empty file |
 | `413` | Over the limit of its kind — refused on its `Content-Length` before any byte is read |
+| `429` | Past the [upload budget](#upload-budget), with `Retry-After` |
 | `415` | A type the server does not take, or bytes that are not what the type says (an HTML page labelled `video/mp4`) |
 | `501` | No media storage |
 

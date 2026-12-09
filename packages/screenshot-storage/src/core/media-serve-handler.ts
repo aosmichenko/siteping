@@ -1,4 +1,4 @@
-import { toAttachmentMimeType } from "@siteping/core";
+import { toAttachmentMimeType } from "@siteping/core/attachments";
 import {
   AUTHORIZED_SERVED_SCREENSHOT_CACHE_CONTROL,
   DEFAULT_MEDIA_KEY_PREFIX,

@@ -119,6 +119,14 @@ test.describe("Attachments", () => {
       () => !!document.querySelector("siteping-widget")?.shadowRoot?.querySelector(".sp-detail .sp-attachment-image"),
     );
     await expect.poll(() => videoLoaded(page, ".sp-detail .sp-attachment-video", true), { timeout: 10_000 }).toBe(true);
+    // The gallery's styles come with the panel, not the first-load stylesheet: they must still apply.
+    const galleryDisplay = await page.evaluate(() => {
+      const gallery = document
+        .querySelector("siteping-widget")
+        ?.shadowRoot?.querySelector(".sp-detail .sp-attachments");
+      return gallery ? getComputedStyle(gallery).display : null;
+    });
+    expect(galleryDisplay).toBe("grid");
   });
 
   test("a reply can be a video alone, from the widget; the inbox shows it and answers with an image", async ({

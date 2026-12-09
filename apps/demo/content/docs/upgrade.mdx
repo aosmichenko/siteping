@@ -202,7 +202,9 @@ A MySQL schema synced by an earlier CLI keeps `VARCHAR(191)` columns that some v
 
 `siteping_feedbacks` and `siteping_comments` gain an `attachments` column (`jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, JSON `text NOT NULL DEFAULT '[]'` on libSQL), read by every list: generate and apply the migration **before** deploying. See [Attachments](/docs/attachments).
 
-With Prisma, `npx @siteping/cli sync` adds the same columns (`Json?`). Until then, `PrismaStore` keeps no attachments and the server's `media` option refuses to start; nothing else changes.
+A deploy that ships before its migration fails every list; the error the handler logs names the `drizzle-kit` commands to run.
+
+With Prisma, `npx @siteping/cli sync` adds the same columns (`Json?`). Until then, `PrismaStore` keeps no attachments and the server's `media` option refuses to start; nothing else changes. A client generated from the synced schema but deployed before `npx prisma db push` answers `A SitePing column is missing…`, which `npx @siteping/cli doctor` prints.
 
 ## Custom stores
 

@@ -9,6 +9,9 @@
  * Loaded on demand, once the server advertises attachments.
  */
 
+// Subpaths, not the `@siteping/core` barrel: the barrel sits in the first-load
+// chunk, and esbuild re-exports through it whatever a lazy chunk imports from
+// it — which would ship this lazy-only code to every visitor.
 import {
   type AttachmentCapabilities,
   type AttachmentMimeType,
@@ -16,8 +19,8 @@ import {
   attachmentTypeOfFile,
   formatByteSize,
   type MediaAttachment,
-  reencodeImage,
-} from "@siteping/core";
+} from "@siteping/core/attachments";
+import { reencodeImage } from "@siteping/core/reencode-image";
 import { el, focusRing, parseSvg, setText } from "./dom-utils.js";
 import { type TFunction, tWithParams } from "./i18n/index.js";
 import { ICON_CLOSE } from "./icons.js";

@@ -1,3 +1,6 @@
+// Types only: the runtime helpers are imported from `@siteping/core/attachments`
+// and `@siteping/core/reencode-image`. A value re-exported here would ride in
+// the widget's first-load chunk, whatever imports it (see attachment-tray.ts).
 export type {
   AttachmentCapabilities,
   AttachmentKind,
@@ -5,25 +8,6 @@ export type {
   AttachmentScope,
   MediaAttachment,
   MediaStorage,
-} from "./attachments.js";
-export {
-  ATTACHMENT_IMAGE_TYPES,
-  ATTACHMENT_KINDS,
-  ATTACHMENT_MIME_TYPES,
-  ATTACHMENT_NAME_MAX_LENGTH,
-  ATTACHMENT_URL_MAX_LENGTH,
-  ATTACHMENT_VIDEO_TYPES,
-  attachmentKindOf,
-  attachmentTypeOfFile,
-  attachmentUrlsIn,
-  DEFAULT_MAX_IMAGE_ATTACHMENT_BYTES,
-  DEFAULT_MAX_VIDEO_ATTACHMENT_BYTES,
-  formatByteSize,
-  isAttachmentMimeType,
-  isSafeAttachmentUrl,
-  MAX_ATTACHMENTS_PER_MESSAGE,
-  matchesMediaSignature,
-  toAttachmentMimeType,
 } from "./attachments.js";
 export { settleWithConcurrencyLimit } from "./concurrency.js";
 export { buildDeepLink, isSafeImageUrl, parseHttpUrl } from "./deep-link.js";
@@ -51,7 +35,6 @@ export type { I18n, LocaleLoaders, TranslateFunction } from "./i18n.js";
 export { canonicalizeLocale, createI18n, interpolate, intlLocale, tWithParams } from "./i18n.js";
 export type { SitepingLogger, SitepingWarnLogger } from "./logger.js";
 export { warnSafely } from "./logger.js";
-export { REENCODED_IMAGE_MAX_SIDE, reencodeImage } from "./reencode-image.js";
 export type {
   FieldDef,
   IndexDef,
@@ -69,6 +52,7 @@ export type { ScreenshotStorage } from "./screenshot-storage.js";
 export { SCREENSHOT_DELETE_CONCURRENCY, screenshotMimeType } from "./screenshot-storage.js";
 export type { CollectionStore, CollectionStoreBackend } from "./store-helpers.js";
 export {
+  attachmentUrlsIn,
   buildAnnotationRecord,
   buildCommentRecord,
   buildFeedbackRecord,

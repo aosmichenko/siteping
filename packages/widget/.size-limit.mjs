@@ -12,22 +12,23 @@ export default [
   {
     name: "ESM first load (index.js + static chunks)",
     path: firstLoad(dir, "dist/index.js"),
-    // 51.5 → 54.2 kB with attachments: the upload wiring and the shared chunks the lazy tray splits off.
-    limit: "55.5 KB",
+    // 51.5 → 53.2 kB with attachments: the feedback form's wiring, the upload hook, the English strings.
+    // The tray, the gallery and the helpers they share load with the panel or the first picked file.
+    limit: "54.5 KB",
     gzip: true,
   },
   {
     name: "React entry first load (react.js + static imports)",
     path: firstLoad(dir, "dist/react.js"),
-    // 52.1 → 54.8 kB with attachments, as the ESM entry.
-    limit: "56 KB",
+    // 52.1 → 53.8 kB with attachments, as the ESM entry.
+    limit: "55 KB",
     gzip: true,
   },
   {
     name: "Panel, on first open (lazy)",
     path: lazyLoad(dir, "dist/index.js", /^panel-/),
-    // 20.9 → 24.8 kB: the reply box's attachment tray, the gallery and its enlarge-in-place.
-    limit: "26 KB",
+    // 20.9 → 26.1 kB: the reply box's attachment tray, the gallery and its CSS, the image re-encoder.
+    limit: "27.5 KB",
     gzip: true,
   },
   {
@@ -40,8 +41,8 @@ export default [
   {
     name: "IIFE script bundle (index.global.js)",
     path: "dist/index.global.js",
-    // 145.8 → 152.3 kB with attachments (the tray, the gallery, the image re-encoder).
-    limit: "153.5 KB",
+    // 145.8 → 152.7 kB with attachments (the tray, the gallery, the image re-encoder).
+    limit: "154 KB",
     gzip: true,
   },
 ];

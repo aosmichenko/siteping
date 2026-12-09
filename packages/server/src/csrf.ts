@@ -1,4 +1,4 @@
-import { toAttachmentMimeType } from "@siteping/core";
+import { toAttachmentMimeType } from "@siteping/core/attachments";
 import type { SitepingHttpMethod } from "./options.js";
 
 // Cross-site request forgery guards of the mutating methods, for policies

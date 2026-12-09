@@ -1887,7 +1887,16 @@
         }
       },
       "TooManyRequests": {
-        "description": "Never sent by `@siteping/server`, which leaves rate limiting to the platform: a limiter in front of it may. Clients retry after `Retry-After`."
+        "description": "An upload past the media route's budget (`media.uploadLimit`), with `Retry-After`. Otherwise never sent by `@siteping/server`, which leaves rate limiting to the platform: a limiter in front of it may. Clients retry after `Retry-After`.",
+        "headers": {
+          "Retry-After": {
+            "description": "Seconds until a retry may pass.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
       },
       "InternalServerError": {
         "description": "An unexpected failure, logged; the message `describeError` returns, if any.",

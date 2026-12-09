@@ -107,20 +107,6 @@ export type AttachmentScope =
   | { kind: "all" };
 
 /**
- * The attachment URLs a stored `attachments` value holds, whatever it is: a
- * list of attachments as the stores write it, or anything a database
- * returns for a corrupt or legacy row (ignored).
- */
-export function attachmentUrlsIn(value: unknown): string[] {
-  if (!Array.isArray(value)) return [];
-  return value.flatMap((item) =>
-    typeof item === "object" && item !== null && typeof (item as { url?: unknown }).url === "string"
-      ? [(item as { url: string }).url]
-      : [],
-  );
-}
-
-/**
  * What an endpoint accepts as attachments — advertised on list responses as
  * `capabilities.attachments`, so clients only offer to attach what the server
  * takes. `null` when the endpoint has no media storage.

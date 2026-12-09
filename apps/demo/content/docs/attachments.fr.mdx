@@ -51,6 +51,7 @@ Il répond aux plages d'octets (`206 Partial Content`) : Safari ne lit une `<vid
 | `mimeTypes` | tous les types ci-dessous | Les types acceptés, un sous-ensemble de `ATTACHMENT_MIME_TYPES` |
 | `maxImageBytes` | 10 Mio | Image la plus lourde |
 | `maxVideoBytes` | 100 Mio | Vidéo la plus lourde |
+| `uploadLimit` | 500 envois et 2 Gio par projet et par heure | Le [budget d'envoi](#budget-denvoi) ; `false` le désactive |
 
 Types : `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` et `video/quicktime` (enregistrements d'iPhone et de macOS). Le SVG n'est jamais accepté : ouvert directement, il exécute ses scripts avec l'origine qui le sert. Un message porte au plus 6 pièces jointes (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
@@ -75,7 +76,27 @@ const { removed } = await sweepUnattachedMedia({ objectStore: mediaObjects, stor
 
 Il liste chaque pièce jointe que le store référence, puis chaque objet média plus ancien que `olderThanMs` (24 heures par défaut : un visiteur peut encore être en train d'écrire), et retire ceux qu'aucun message ne porte. Les fichiers sont comparés par clé, si bien qu'un `publicBaseUrl` modifié ne fait jamais passer un fichier joint pour orphelin ; `dryRun: true` liste ce qu'il retirerait. L'object store doit savoir lister ses objets : les backends S3, système de fichiers, base de données et mémoire le font.
 
-La route d'envoi est publique partout où l'envoi de feedback l'est (le widget publie depuis le navigateur des visiteurs) : limitez le débit de `POST` devant l'endpoint, comme pour les feedbacks.
+## Budget d'envoi
+
+La route d'envoi est aussi publique que l'envoi de feedback (le widget publie depuis le navigateur des visiteurs), et chaque envoi atterrit dans votre stockage. Elle a donc un budget : par défaut **500 envois et 2 Gio par projet et par heure**. Au-delà, un envoi répond `429` avec un `Retry-After`, et la vignette du visiteur propose de réessayer. Les envois du côté projet (une requête portant l'`apiKey`, ou que votre politique `access` laisse parler au nom de l'équipe) ne sont pas comptés.
+
+```ts
+media: {
+  storage,
+  uploadLimit: {
+    maxUploads: 200,
+    maxBytes: 500 * 1024 * 1024,
+    windowMs: 60 * 60 * 1000,
+    // Un budget par visiteur — d'un en-tête que votre proxy pose et écrase :
+    key: (request) => request.headers.get("CF-Connecting-IP") ?? "unknown",
+  },
+},
+```
+
+- **La clé** est par défaut le projet : tous les visiteurs d'un projet partagent son budget, ce qui borne ce qui atteint votre stockage quel que soit le nombre d'adresses d'un abuseur — au prix de laisser un visiteur dépenser le budget du projet. Une clé par visiteur lit l'adresse que votre proxy place dans un en-tête (`CF-Connecting-IP` derrière Cloudflare, `X-Real-IP` derrière votre nginx). Jamais un en-tête que le client peut poser lui-même (un `X-Forwarded-For` nu, sans proxy qui l'écrase) : chaque requête apporterait un budget neuf.
+- **Les octets** comptés sont ceux qu'annonce l'envoi (`Content-Length`), vérifiés avant la lecture du moindre octet ; un envoi qui n'en annonce pas compte comme le plus gros fichier de son genre.
+- **Les compteurs vivent dans le processus** (`createMemoryUploadLimiter`). Derrière plusieurs instances (serverless, un cluster), chacune garde les siens : passez `limiter`, un objet dont `take(key, bytes)` renvoie `null` pour laisser passer l'envoi, ou le nombre de millisecondes avant qu'un nouvel essai puisse passer, sur Redis, Upstash ou votre base de données.
+- `uploadLimit: false` le désactive, pour un limiteur que vous faites déjà tourner devant l'endpoint. Les `POST` de feedbacks et de réponses ne sont pas budgétés : limitez-les devant l'endpoint, comme avant.
 
 ## Dans le widget et le tableau de bord
 
@@ -101,7 +122,7 @@ Les messages Slack et Discord disent ce que porte un feedback ou une réponse (`
 | `name` | `string` | Le nom du fichier, de 1 à 200 caractères, pour l'affichage |
 | `size` | `number` | Octets |
 
-Les feedbacks et les commentaires portent `attachments`, une liste dans l'ordre où les fichiers ont été joints : `[]` quand il n'y en a pas. Les stores la gardent dans une colonne JSON `attachments` sur les deux tables — lancez `npx @siteping/cli sync` (Prisma), ou migrez (Drizzle : `jsonb NOT NULL DEFAULT '[]'` sur PostgreSQL, `text NOT NULL DEFAULT '[]'` sur SQLite ; voir le [guide de mise à niveau](/fr/docs/upgrade#sitepingadapter-drizzle)).
+Les feedbacks et les commentaires portent `attachments`, une liste dans l'ordre où les fichiers ont été joints : `[]` quand il n'y en a pas. Les stores la gardent dans une colonne JSON `attachments` sur les deux tables — lancez `npx @siteping/cli sync` (Prisma), ou migrez (Drizzle : `jsonb NOT NULL DEFAULT '[]'` sur PostgreSQL, `text NOT NULL DEFAULT '[]'` sur SQLite ; voir le [guide de mise à niveau](/fr/docs/upgrade#sitepingadapter-drizzle)). Une base déployée sans la colonne le dit : Prisma répond `A SitePing column is missing. Run 'npx @siteping/cli sync', then 'npx prisma db push'…` (ce qu'affiche `npx @siteping/cli doctor`), et l'erreur journalisée du store Drizzle nomme la migration `drizzle-kit` à lancer.
 
 ## API HTTP
 
@@ -124,6 +145,7 @@ Il répond `201` avec la pièce jointe, que le message portant ce `clientId` env
 |---|---|
 | `400` | Pas de `projectName` ni de `clientId`, ou un fichier vide |
 | `413` | Au-delà de la limite de son genre — refusé sur son `Content-Length` avant la lecture du moindre octet |
+| `429` | Au-delà du [budget d'envoi](#budget-denvoi), avec `Retry-After` |
 | `415` | Un type que le serveur ne prend pas, ou des octets qui ne sont pas ce que dit le type (une page HTML étiquetée `video/mp4`) |
 | `501` | Pas de stockage de médias |
 

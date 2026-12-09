@@ -9,6 +9,7 @@ import type {
 import { describe, expect, it, vi } from "vitest";
 import { responseSchemas } from "../scripts/openapi.js";
 import {
+  createMemoryUploadLimiter,
   createSitepingHandler,
   isSitepingConfigError,
   type SitepingAuthorizationContext,
@@ -61,7 +62,8 @@ function upload(
   return handler.POST(
     new Request(`${ENDPOINT}?${new URLSearchParams(query)}`, {
       method: "POST",
-      headers: { "Content-Type": contentType, ...headers },
+      // As an HTTP server hands it over: a Fetch `Request` built here computes no Content-Length.
+      headers: { "Content-Type": contentType, "Content-Length": String(bytes.byteLength), ...headers },
       body: bytes.slice(),
     }),
   );
@@ -520,5 +522,123 @@ describe("attachments go with their messages", () => {
       "[siteping] Failed to delete an attachment",
       expect.objectContaining({ url: expect.stringContaining(MEDIA_BASE) }),
     );
+  });
+});
+
+describe("the upload budget", () => {
+  const smallFile = () => upload(handlerUnderTest, PNG, "image/png");
+  let handlerUnderTest: SitepingHandler;
+
+  it("refuses past the uploads of the window, per project by default, with Retry-After", async () => {
+    handlerUnderTest = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage: memoryMedia(), uploadLimit: { maxUploads: 2 } },
+    });
+    expect((await smallFile()).status).toBe(201);
+    expect((await smallFile()).status).toBe(201);
+    const refused = await smallFile();
+    expect(refused.status).toBe(429);
+    expect(await refused.json()).toEqual({ error: "Too many uploads, try again later" });
+    expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(3000);
+    // Another project has its own budget.
+    expect((await upload(handlerUnderTest, PNG, "image/png", { projectName: "elsewhere", clientId: "c" })).status).toBe(
+      201,
+    );
+  });
+
+  it("counts the bytes an upload announces, before reading it", async () => {
+    const storage = memoryMedia();
+    handlerUnderTest = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage, uploadLimit: { maxBytes: PNG.byteLength * 2 } },
+    });
+    expect((await smallFile()).status).toBe(201);
+    expect((await smallFile()).status).toBe(201);
+    expect((await smallFile()).status).toBe(429);
+    expect(storage.files.size).toBe(2);
+  });
+
+  it("does not count the project side: a request carrying the apiKey", async () => {
+    handlerUnderTest = createSitepingHandler({
+      store: new MemoryStore(),
+      apiKey: "key",
+      media: { storage: memoryMedia(), uploadLimit: { maxUploads: 1 } },
+    });
+    const query = { projectName: PROJECT, clientId: "c" };
+    expect((await upload(handlerUnderTest, PNG, "image/png", query)).status).toBe(201);
+    expect((await upload(handlerUnderTest, PNG, "image/png", query)).status).toBe(429);
+    for (let n = 0; n < 3; n++) {
+      expect((await upload(handlerUnderTest, PNG, "image/png", query, { Authorization: "Bearer key" })).status).toBe(
+        201,
+      );
+    }
+  });
+
+  it("keys the budget as told — a header the proxy sets — and hands a custom limiter key and bytes", async () => {
+    handlerUnderTest = createSitepingHandler({
+      store: new MemoryStore(),
+      media: {
+        storage: memoryMedia(),
+        uploadLimit: { maxUploads: 1, key: (request) => request.headers.get("CF-Connecting-IP") ?? "unknown" },
+      },
+    });
+    const from = (ip: string) =>
+      upload(handlerUnderTest, PNG, "image/png", { projectName: PROJECT, clientId: "c" }, { "CF-Connecting-IP": ip });
+    expect((await from("1.1.1.1")).status).toBe(201);
+    expect((await from("1.1.1.1")).status).toBe(429);
+    expect((await from("2.2.2.2")).status).toBe(201);
+
+    const take = vi.fn(() => null);
+    handlerUnderTest = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage: memoryMedia(), uploadLimit: { limiter: { take } } },
+    });
+    expect((await smallFile()).status).toBe(201);
+    expect(take).toHaveBeenCalledWith(`project:${PROJECT}`, PNG.byteLength);
+  });
+
+  it("counts the most an upload may be when it announces no length", async () => {
+    const take = vi.fn(() => null);
+    handlerUnderTest = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage: memoryMedia(), maxImageBytes: 4096, uploadLimit: { limiter: { take } } },
+    });
+    const response = await handlerUnderTest.POST(
+      new Request(`${ENDPOINT}?projectName=${PROJECT}&clientId=c`, {
+        method: "POST",
+        headers: { "Content-Type": "image/png" },
+        body: PNG.slice(),
+      }),
+    );
+    expect(response.status).toBe(201);
+    expect(take).toHaveBeenCalledWith(`project:${PROJECT}`, 4096);
+  });
+
+  it("can be turned off", async () => {
+    handlerUnderTest = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage: memoryMedia(), uploadLimit: false },
+    });
+    for (let n = 0; n < 5; n++) expect((await smallFile()).status).toBe(201);
+  });
+
+  it("opens a new window once the last one passed, and refuses limits that could not hold", () => {
+    let time = 0;
+    const limiter = createMemoryUploadLimiter({ maxUploads: 1, windowMs: 1000, now: () => time });
+    expect(limiter.take("k", 1)).toBeNull();
+    expect(limiter.take("k", 1)).toBe(1000);
+    time = 400;
+    expect(limiter.take("k", 1)).toBe(600);
+    time = 1000;
+    expect(limiter.take("k", 1)).toBeNull();
+    for (const bad of [{ maxUploads: 0 }, { maxBytes: Number.NaN }, { windowMs: -1 }]) {
+      expect(() => createMemoryUploadLimiter(bad)).toThrow(/positive integer/);
+    }
+    expect(() =>
+      createSitepingHandler({
+        store: new MemoryStore(),
+        media: { storage: memoryMedia(), uploadLimit: { limiter: {} as never } },
+      }),
+    ).toThrow(/limiter/);
   });
 });

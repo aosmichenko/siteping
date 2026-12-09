@@ -16,17 +16,16 @@
 
 import {
   type AssertEqual,
-  ATTACHMENT_MIME_TYPES,
   COMMENT_AUTHOR_ROLES,
   CONSOLE_DIAGNOSTIC_LEVELS,
   FEEDBACK_STATUSES,
   FEEDBACK_TYPES,
-  MAX_ATTACHMENTS_PER_MESSAGE,
   MAX_COMMENTS_PER_FEEDBACK,
   type Prettify,
   type Serialized,
   SITEPING_PROTOCOL_VERSION,
 } from "@siteping/core";
+import { ATTACHMENT_MIME_TYPES, MAX_ATTACHMENTS_PER_MESSAGE } from "@siteping/core/attachments";
 import * as zod from "zod";
 import { MAX_VALIDATION_ISSUES, PROTOCOL_HEADER } from "../src/constants.js";
 import type { WireFeedbackList } from "../src/operations/list-feedbacks.js";
@@ -489,8 +488,12 @@ export function generateOpenApiDocument(): Record<string, unknown> {
         ValueTooLong: response("A value is longer than the store's column holds: not worth a retry."),
         TooManyRequests: {
           description:
-            "Never sent by `@siteping/server`, which leaves rate limiting to the platform: a limiter in front of " +
-            "it may. Clients retry after `Retry-After`.",
+            "An upload past the media route's budget (`media.uploadLimit`), with `Retry-After`. Otherwise never " +
+            "sent by `@siteping/server`, which leaves rate limiting to the platform: a limiter in front of it may. " +
+            "Clients retry after `Retry-After`.",
+          headers: {
+            "Retry-After": { description: "Seconds until a retry may pass.", schema: { type: "integer", minimum: 1 } },
+          },
         },
         InternalServerError: response("An unexpected failure, logged; the message `describeError` returns, if any."),
       },

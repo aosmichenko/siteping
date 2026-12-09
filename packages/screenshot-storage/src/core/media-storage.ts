@@ -1,4 +1,5 @@
-import { ATTACHMENT_MIME_TYPES, type MediaStorage } from "@siteping/core";
+import type { MediaStorage } from "@siteping/core";
+import { ATTACHMENT_MIME_TYPES } from "@siteping/core/attachments";
 import { DEFAULT_MEDIA_KEY_PREFIX, KEY_EXTENSION_PATTERN, KEY_RANDOM_BYTES } from "../constants/screenshots.js";
 import { assertKeyableContentTypes, assertKeyPrefix, keyExtensionFor } from "./generated-key.js";
 import { safeWarn } from "./logger.js";

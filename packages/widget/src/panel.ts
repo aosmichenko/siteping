@@ -60,6 +60,7 @@ import { createPageGroupHeader, groupFeedbacksByPage, PanelSortControls, sortFee
 import { PanelStats } from "./panel-stats.js";
 import { buildThread, type ThreadDraft } from "./panel-thread.js";
 import { focusCardByIndex, getFocusedCardIndex, KeyboardShortcuts } from "./shortcuts.js";
+import { ATTACHMENTS_CSS } from "./styles/attachments.js";
 import { getStatusBgColor, getStatusColor, getTypeBgColor, getTypeColor, type ThemeColors } from "./styles/theme.js";
 import { isCoarsePointer, isCompactViewport, prefersReducedMotion } from "./viewport.js";
 
@@ -91,6 +92,28 @@ function rubberBand(overshoot: number, dimension: number, constant = 0.55): numb
  */
 function projectThrow(velocity: number, deceleration = 0.998): number {
   return (velocity * deceleration) / (1 - deceleration);
+}
+
+/** Shadow roots that already hold the panel's own styles — a panel may be built again (a theme flip). */
+const styledRoots = new WeakSet<ShadowRoot>();
+
+/**
+ * Add the styles only the panel needs (attachments) to the widget's shadow
+ * root, beside the first-load stylesheet — once per root. They use CSS
+ * variables only, so a theme flip repaints them with the rest.
+ */
+function addPanelStyles(root: ShadowRoot): void {
+  if (styledRoots.has(root)) return;
+  styledRoots.add(root);
+  if ("adoptedStyleSheets" in ShadowRoot.prototype) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(ATTACHMENTS_CSS);
+    root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    return;
+  }
+  const style = document.createElement("style");
+  style.textContent = ATTACHMENTS_CSS;
+  root.appendChild(style);
 }
 
 /**
@@ -198,6 +221,7 @@ export class Panel {
     },
   ) {
     this.shadowRoot = shadowRoot;
+    addPanelStyles(shadowRoot);
     this.readOnly = !!options?.readOnly;
     this.resolveIdentity = options?.resolveIdentity ?? (async () => null);
     this.getScope = options?.getScope ?? (() => ({ url: window.location.pathname, urlPattern: null }));

@@ -4,12 +4,8 @@
  * the first upload: most visitors attach nothing.
  */
 
-import {
-  errorFromResponse,
-  type MediaAttachment,
-  networkErrorFromException,
-  SitepingNetworkError,
-} from "@siteping/core";
+import { errorFromResponse, networkErrorFromException, SitepingNetworkError } from "@siteping/core";
+import type { MediaAttachment } from "@siteping/core/attachments";
 import type { UploadAttachmentOptions } from "./api-client.js";
 
 /**

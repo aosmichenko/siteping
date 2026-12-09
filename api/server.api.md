@@ -8,6 +8,7 @@ Runtime exports (ESM and CJS):
 
 - `SITEPING_PROTOCOL_VERSION: number`
 - `WEBHOOK_EVENTS: object`
+- `createMemoryUploadLimiter: function`
 - `createSitepingHandler: function`
 - `dispatchWebhook: function`
 - `dispatchWebhooks: function`
@@ -319,6 +320,7 @@ export interface SitepingMediaOptions {
     maxVideoBytes?: number | undefined;
     mimeTypes?: ReadonlyArray<AttachmentMimeType> | undefined;
     storage: MediaStorage;
+    uploadLimit?: UploadLimitOptions | false | undefined;
 }
 
 export type SitepingPrincipal = number | object | string;
@@ -351,6 +353,18 @@ export interface SitepingStore {
 export interface SlackWebhookPayload {
     blocks: ReadonlyArray<SlackContextBlock | SlackHeaderBlock | SlackSectionBlock>;
     text: string;
+}
+
+export interface UploadLimitOptions {
+    key?: ((request: Request, projectName: string) => Promise<string> | string) | undefined;
+    limiter?: UploadLimiter | undefined;
+    maxBytes?: number | undefined;
+    maxUploads?: number | undefined;
+    windowMs?: number | undefined;
+}
+
+export interface UploadLimiter {
+    take(key: string, bytes: number): Promise<null | number> | null | number;
 }
 
 export interface ValidationIssue {
@@ -388,6 +402,10 @@ export interface WebhookPayloadMap {
 }
 
 export type WebhookType = "discord" | "generic" | "slack";
+
+export function createMemoryUploadLimiter({ maxUploads, maxBytes, windowMs, now, }?: Pick<UploadLimitOptions, "maxBytes" | "maxUploads" | "windowMs"> & {
+    now?: (() => number) | undefined;
+}): UploadLimiter;
 
 export function createSitepingHandler<Principal extends SitepingPrincipal>(options: SitepingAccessHandlerOptions<Principal>): SitepingHandler;
 
