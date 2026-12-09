@@ -801,6 +801,7 @@ export class Annotator {
         return this.runSubmission(annotation, formResult, captureRect, session).finally(() => this.freezeCancel(false));
       },
       this.toolbarInsets(),
+      session.clientId,
     );
     this.revealSelection(rect);
     return shown;

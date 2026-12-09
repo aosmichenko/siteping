@@ -17,6 +17,8 @@ export interface ScreenshotTableGateway {
   deleteRowByKey(key: string): Promise<void>;
   /** The row for `key`, or `undefined` when there is none. */
   findRowByKey(key: string): Promise<ScreenshotRow | undefined>;
+  /** Keys starting with `prefix` (a superset is fine: the caller filters), with their creation time. */
+  listKeys(prefix: string): Promise<Array<{ key: string; createdAt: Date }>>;
 }
 
 export interface DatabaseObjectStoreOptions {
@@ -81,6 +83,12 @@ export function createDatabaseObjectStore({
     },
     async get(key) {
       return (await query("SELECT", key, () => gateway.findRowByKey(key))) ?? null;
+    },
+    async *list(prefix) {
+      const rows = await query("SELECT", `${prefix}*`, () => gateway.listKeys(prefix));
+      for (const row of rows) {
+        if (row.key.startsWith(prefix)) yield { key: row.key, storedAt: new Date(row.createdAt) };
+      }
     },
   };
 }

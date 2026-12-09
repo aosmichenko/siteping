@@ -144,6 +144,11 @@ describe(`PrismaStore on ${provider}, Prisma ${prismaMajor}`, () => {
     { caseInsensitiveSearch: searchIgnoresCase },
   );
 
+  it("sees the attachments columns a synced schema has, from the generated client alone", () => {
+    // Without this, the suite's attachment cases would skip themselves silently.
+    expect(typeof new PrismaStore(prisma).attachmentUrls).toBe("function");
+  });
+
   it("reads annotations in submission order, even once a row has moved on disk", async () => {
     await prisma.sitepingAnnotation.deleteMany({ where: {} });
     await prisma.sitepingFeedback.deleteMany({ where: {} });

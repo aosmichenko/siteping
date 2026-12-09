@@ -90,6 +90,33 @@ function describeS3Error(errorBody: string): string | undefined {
   return message ? `${code}: ${message}` : code;
 }
 
+/** Decode the five XML entities an S3 listing escapes. */
+function xmlText(value: string): string {
+  return value
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&amp;/g, "&");
+}
+
+/** The keys, store times and continuation token of one `ListObjectsV2` page. */
+export function parseS3ListPage(xml: string): {
+  objects: Array<{ key: string; storedAt: Date }>;
+  nextContinuationToken: string | null;
+} {
+  const objects: Array<{ key: string; storedAt: Date }> = [];
+  for (const [, contents = ""] of xml.matchAll(/<Contents>([\s\S]*?)<\/Contents>/g)) {
+    const key = /<Key>([\s\S]*?)<\/Key>/.exec(contents)?.[1];
+    const modified = /<LastModified>([^<]*)<\/LastModified>/.exec(contents)?.[1];
+    const storedAt = modified ? new Date(modified) : new Date(Number.NaN);
+    if (key !== undefined && !Number.isNaN(storedAt.getTime())) objects.push({ key: xmlText(key), storedAt });
+  }
+  const truncated = /<IsTruncated>\s*true\s*<\/IsTruncated>/.test(xml);
+  const token = /<NextContinuationToken>([^<]*)<\/NextContinuationToken>/.exec(xml)?.[1];
+  return { objects, nextContinuationToken: truncated && token ? xmlText(token) : null };
+}
+
 /**
  * Screenshots in any S3-compatible bucket — AWS S3, Cloudflare R2, Backblaze
  * B2, MinIO, DigitalOcean Spaces… Requests are signed with SigV4 over
@@ -186,6 +213,35 @@ export function createS3ObjectStore({
     async remove(key) {
       // S3 answers 204 for a missing key; other implementations may answer 404.
       await send("DELETE", key, { acceptStatuses: [HTTP_STATUS_NOT_FOUND] });
+    },
+
+    // `ListObjectsV2`, a page of up to 1,000 keys at a time — for `sweepUnattachedMedia`.
+    async *list(prefix) {
+      let continuationToken: string | null = null;
+      do {
+        const url = new URL(`${endpointBase}/${encodeRfc3986(bucket)}`);
+        url.searchParams.set("list-type", "2");
+        url.searchParams.set("prefix", prefix);
+        if (continuationToken) url.searchParams.set("continuation-token", continuationToken);
+        const headers = await signS3Request(
+          { method: "GET", url, headers: {}, payloadHash: await sha256Hex(new Uint8Array()) },
+          credentials,
+          region,
+          now(),
+        );
+        const response = await sendBackendRequest({
+          backend: "S3",
+          url,
+          init: { method: "GET", headers },
+          fetch,
+          ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          idempotent: true,
+          describeError: describeS3Error,
+        });
+        const page = parseS3ListPage(await response.text());
+        yield* page.objects;
+        continuationToken = page.nextContinuationToken;
+      } while (continuationToken);
     },
 
     // Lets a private bucket be served through createScreenshotServeHandler.

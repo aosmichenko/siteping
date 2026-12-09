@@ -11,18 +11,24 @@ export function createMemoryObjectStore({ publicBaseUrl }: MemoryObjectStoreOpti
   /** Keys currently stored. */
   keys(): string[];
 } {
-  const objects = new Map<string, Omit<ScreenshotObject, "key">>();
+  const objects = new Map<string, Omit<ScreenshotObject, "key"> & { storedAt: Date }>();
   return {
     name: "memory",
     ...createPublicUrlMapping(publicBaseUrl),
     async put({ key, bytes, contentType }) {
-      objects.set(key, { bytes: bytes.slice(), contentType });
+      objects.set(key, { bytes: bytes.slice(), contentType, storedAt: new Date() });
     },
     async remove(key) {
       objects.delete(key);
     },
     async get(key) {
-      return objects.get(key) ?? null;
+      const object = objects.get(key);
+      return object ? { bytes: object.bytes, contentType: object.contentType } : null;
+    },
+    async *list(prefix) {
+      for (const [key, { storedAt }] of [...objects]) {
+        if (key.startsWith(prefix)) yield { key, storedAt };
+      }
     },
     keys: () => [...objects.keys()],
   };

@@ -18,6 +18,8 @@ interface FakeObject {
   contentType: string;
   /** `Cache-Control` the S3 upload stored with the object, `null` when it sent none. */
   cacheControl?: string | null;
+  /** When the fake stored it (S3 `LastModified`). */
+  storedAt?: Date;
 }
 
 export interface FakeBackend {
@@ -154,7 +156,7 @@ export function createFakeS3({
         protocol: url.protocol,
         hostname: url.hostname,
         path: url.pathname,
-        query: {},
+        query: Object.fromEntries(url.searchParams),
         headers,
         body,
       },
@@ -188,6 +190,26 @@ export function createFakeS3({
         { status: 400 },
       );
     }
+    // ListObjectsV2, two keys a page so pagination is exercised.
+    if (request.method === "GET" && url.pathname === `/${bucket}` && url.searchParams.get("list-type") === "2") {
+      const listPrefix = url.searchParams.get("prefix") ?? "";
+      const keys = [...objects.keys()].filter((key) => key.startsWith(listPrefix)).sort();
+      const start = Number(url.searchParams.get("continuation-token") ?? "0");
+      const page = keys.slice(start, start + 2);
+      const truncated = start + 2 < keys.length;
+      const escapeXml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      const contents = page
+        .map(
+          (key) =>
+            `<Contents><Key>${escapeXml(key)}</Key><LastModified>${(objects.get(key)?.storedAt ?? new Date(0)).toISOString()}</LastModified><Size>1</Size></Contents>`,
+        )
+        .join("");
+      return new Response(
+        `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult><Name>${bucket}</Name>${contents}` +
+          `<IsTruncated>${truncated}</IsTruncated>${truncated ? `<NextContinuationToken>${start + 2}</NextContinuationToken>` : ""}</ListBucketResult>`,
+        { headers: { "content-type": "application/xml" } },
+      );
+    }
     const prefix = `/${bucket}/`;
     if (!url.pathname.startsWith(prefix)) return new Response(null, { status: 404 });
     const key = decodeURIComponent(url.pathname.slice(prefix.length));
@@ -199,6 +221,7 @@ export function createFakeS3({
           bytes: body,
           contentType: request.headers.get("content-type") ?? "",
           cacheControl: request.headers.get("cache-control"),
+          storedAt: new Date(),
         });
       }
       return new Response(null, { status: failure?.status ?? 200 });

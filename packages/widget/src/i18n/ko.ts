@@ -177,6 +177,9 @@ export const ko: Translations = {
   "attachments.tooLarge": "{name}이(가) 너무 큽니다(최대 {size}).",
   "attachments.tooMany": "메시지당 최대 {count}개 파일까지 첨부할 수 있습니다.",
   "attachments.open": "{name} 열기",
+  "attachments.added": "{name} 첨부됨",
+  "attachments.removed": "{name} 제거됨",
+  "attachments.enlarge": "{name} 확대",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "키보드 단축키",

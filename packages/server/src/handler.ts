@@ -148,7 +148,7 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
     );
   }
 
-  const media = resolveMedia(mediaOptions);
+  const media = resolveMedia(mediaOptions, store);
 
   // The `apiKey` policy never resolves a principal: its scopes carry `null`.
   const gate = options.access
@@ -216,11 +216,12 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
       pipeline,
       "DELETE",
       "commentId",
-      deleteCommentOperation({ store, pipeline }),
+      deleteCommentOperation({ store, pipeline, media }),
       deleteFeedbackOperation({
         store,
         pipeline,
         notify,
+        media,
         onDeleting: hooks.onDeleting?.bind(hooks),
         onDeleted: hooks.onDeleted?.bind(hooks),
       }),

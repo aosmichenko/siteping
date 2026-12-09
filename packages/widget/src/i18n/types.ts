@@ -195,6 +195,12 @@ export interface Translations {
   "attachments.tooMany": string;
   /** Accessible name of an image attachment's link (opens it full size). */
   "attachments.open": string;
+  /** Announced once a picked file is uploaded. */
+  "attachments.added": string;
+  /** Announced when a picked file is removed. */
+  "attachments.removed": string;
+  /** Accessible name of an image attachment: a click enlarges it in place. */
+  "attachments.enlarge": string;
 
   // Keyboard shortcuts overlay
   "shortcuts.title": string;

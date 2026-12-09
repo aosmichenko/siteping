@@ -1,52 +1,71 @@
 import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import type { AttachmentScope } from "@siteping/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFilesystemObjectStore } from "../src/backends/filesystem.js";
 import { createMemoryObjectStore } from "../src/backends/memory.js";
-import { createMediaServeHandler, createMediaStorage, createScreenshotStorage } from "../src/index.js";
+import { parseS3ListPage } from "../src/backends/s3.js";
+import {
+  createMediaServeHandler,
+  createMediaStorage,
+  createScreenshotStorage,
+  sweepUnattachedMedia,
+} from "../src/index.js";
 
 const BASE = "https://app.example.com/api/siteping/media";
 const MP4 = Uint8Array.from([0, 0, 0, 0x18, ...new TextEncoder().encode("ftypisom"), 1, 2, 3, 4, 5, 6, 7, 8]);
 const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 9, 9]);
+const KEY = /^siteping-media-[a-f0-9]{64}\.[a-z0-9]+$/;
 
 const get = (url: string, headers: Record<string, string> = {}) => new Request(url, { headers });
+const forMessage = (clientId: string, mimeType: "video/mp4" | "image/png" | "video/quicktime" = "video/mp4") => ({
+  mimeType,
+  projectName: "p",
+  clientId,
+});
 
 describe("createMediaStorage", () => {
   it("stores under a fresh key per upload, with the type's extension", async () => {
     const objects = createMemoryObjectStore({ publicBaseUrl: BASE });
     const storage = createMediaStorage(objects);
-    const first = await storage.upload(MP4.slice(), { mimeType: "video/mp4", projectName: "p" });
-    const second = await storage.upload(MP4.slice(), { mimeType: "video/mp4", projectName: "p" });
-    const mov = await storage.upload(MP4.slice(), { mimeType: "video/quicktime", projectName: "p" });
+    const first = await storage.upload(MP4.slice(), forMessage("c1"));
+    const second = await storage.upload(MP4.slice(), forMessage("c1"));
+    const mov = await storage.upload(MP4.slice(), forMessage("c1", "video/quicktime"));
     expect(first.url).not.toBe(second.url);
-    expect(first.url).toMatch(new RegExp(`^${BASE}/siteping-media-[a-f0-9]{32}\\.mp4$`));
+    expect(objects.keyFromUrl(first.url)).toMatch(KEY);
+    expect(first.url).toMatch(/\.mp4$/);
     expect(mov.url).toMatch(/\.mov$/);
     expect(objects.keys()).toHaveLength(3);
+  });
+
+  it("binds each file to its message: owned for that clientId only, which the URL never reveals", async () => {
+    const storage = createMediaStorage(createMemoryObjectStore({ publicBaseUrl: BASE }));
+    const { url } = await storage.upload(PNG.slice(), forMessage("message-a", "image/png"));
+    expect(await storage.owns(url, "message-a")).toBe(true);
+    expect(await storage.owns(url, "message-b")).toBe(false);
+    expect(url).not.toContain("message-a");
   });
 
   it("owns only its own URLs: not another host, nor screenshots of the same backend", async () => {
     const objects = createMemoryObjectStore({ publicBaseUrl: BASE });
     const media = createMediaStorage(objects);
     const screenshots = createScreenshotStorage(objects);
-    const { url } = await media.upload(PNG.slice(), { mimeType: "image/png", projectName: "p" });
     const screenshot = await screenshots.upload(`data:image/png;base64,${btoa(String.fromCharCode(...PNG))}`, {
       feedbackId: "f",
       mimeType: "image/png",
     });
-
-    expect(media.owns(url)).toBe(true);
-    expect(media.owns(screenshot.url)).toBe(false);
-    expect(media.owns("https://evil.example/siteping-media-00000000000000000000000000000000.png")).toBe(false);
-    expect(media.owns(`${BASE}/../etc/passwd`)).toBe(false);
-    expect(media.owns("not a url")).toBe(false);
+    expect(await media.owns(screenshot.url, "c")).toBe(false);
+    expect(await media.owns(`https://evil.example/siteping-media-${"0".repeat(64)}.png`, "c")).toBe(false);
+    expect(await media.owns(`${BASE}/../etc/passwd`, "c")).toBe(false);
+    expect(await media.owns("not a url", "c")).toBe(false);
   });
 
   it("deletes its own files and refuses anything else, with a warning", async () => {
     const objects = createMemoryObjectStore({ publicBaseUrl: BASE });
     const warn = vi.fn();
     const storage = createMediaStorage(objects, { logger: { warn } });
-    const { url } = await storage.upload(PNG.slice(), { mimeType: "image/png", projectName: "p" });
+    const { url } = await storage.upload(PNG.slice(), forMessage("c", "image/png"));
     await storage.delete?.("https://evil.example/x.png");
     expect(warn).toHaveBeenCalledOnce();
     expect(objects.keys()).toHaveLength(1);
@@ -69,15 +88,22 @@ describe("createMediaStorage", () => {
     it("writes the file and its type, served back whole", async () => {
       directory = await mkdtemp(join(tmpdir(), "siteping-media-"));
       const objects = createFilesystemObjectStore({ directory, publicBaseUrl: BASE });
-      const { url } = await createMediaStorage(objects).upload(MP4.slice(), {
-        mimeType: "video/mp4",
-        projectName: "p",
-      });
+      const { url } = await createMediaStorage(objects).upload(MP4.slice(), forMessage("c"));
       expect(await readdir(directory)).toHaveLength(2);
       const response = await createMediaServeHandler(objects).GET(get(url));
       expect(response.status).toBe(200);
       expect(response.headers.get("Content-Type")).toBe("video/mp4");
       expect(new Uint8Array(await response.arrayBuffer())).toEqual(MP4);
+    });
+
+    it("lists nothing in a directory that does not exist yet", async () => {
+      const objects = createFilesystemObjectStore({
+        directory: join(tmpdir(), "siteping-none-xyz"),
+        publicBaseUrl: BASE,
+      });
+      const listed = [];
+      for await (const object of objects.list?.("siteping-media-") ?? []) listed.push(object);
+      expect(listed).toEqual([]);
     });
   });
 });
@@ -85,7 +111,7 @@ describe("createMediaStorage", () => {
 describe("createMediaServeHandler", () => {
   async function stored(mimeType: "video/mp4" | "image/png" = "video/mp4", bytes = MP4) {
     const objects = createMemoryObjectStore({ publicBaseUrl: BASE });
-    const { url } = await createMediaStorage(objects).upload(bytes.slice(), { mimeType, projectName: "p" });
+    const { url } = await createMediaStorage(objects).upload(bytes.slice(), forMessage("c", mimeType));
     return { objects, url, handler: createMediaServeHandler(objects) };
   }
 
@@ -155,7 +181,7 @@ describe("createMediaServeHandler", () => {
     expect((await handler.GET(get(`${BASE}/siteping-0123456789abcdef0123456789abcdef.png`))).status).toBe(404);
     expect((await handler.GET(get(`${BASE}/%E0%A4%A`))).status).toBe(404);
 
-    const key = "siteping-media-0123456789abcdef0123456789abcdef.svg";
+    const key = `siteping-media-${"ab".repeat(32)}.svg`;
     await objects.put({ key, bytes: new TextEncoder().encode("<svg/>"), contentType: "image/svg+xml" });
     const svg = await handler.GET(get(`${BASE}/${key}`));
     expect(svg.headers.get("Content-Type")).toBe("application/octet-stream");
@@ -164,7 +190,7 @@ describe("createMediaServeHandler", () => {
 
   it("asks `authorize`, and keeps authorized files out of shared caches", async () => {
     const objects = createMemoryObjectStore({ publicBaseUrl: BASE });
-    const { url } = await createMediaStorage(objects).upload(PNG.slice(), { mimeType: "image/png", projectName: "p" });
+    const { url } = await createMediaStorage(objects).upload(PNG.slice(), forMessage("c", "image/png"));
     const authorize = vi.fn((request: Request) => request.headers.get("Cookie") === "session=ok");
     const handler = createMediaServeHandler(objects, { authorize });
     expect((await handler.GET(get(url))).status).toBe(403);
@@ -183,5 +209,121 @@ describe("createMediaServeHandler", () => {
         keyFromUrl: () => null,
       }),
     ).toThrow(/no get\(\)/);
+  });
+});
+
+describe("sweepUnattachedMedia", () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  /** A store whose messages reference `urls`. */
+  const storeReferencing = (urls: () => string[]) => ({
+    attachmentUrls: vi.fn(async (_scope: AttachmentScope) => urls()),
+  });
+
+  async function setup() {
+    const objects = createMemoryObjectStore({ publicBaseUrl: BASE });
+    const media = createMediaStorage(objects);
+    const upload = async (clientId: string) => (await media.upload(PNG.slice(), forMessage(clientId, "image/png"))).url;
+    return { objects, upload };
+  }
+
+  it("removes old uploads no message holds, and keeps attached and recent ones", async () => {
+    const { objects, upload } = await setup();
+    const attached = await upload("sent");
+    const abandoned = await upload("never-sent");
+    const store = storeReferencing(() => [attached]);
+
+    // Just uploaded: within the grace period, nothing goes.
+    expect((await sweepUnattachedMedia({ objectStore: objects, store })).removed).toEqual([]);
+
+    const later = new Date(Date.now() + DAY + 1000);
+    const dry = await sweepUnattachedMedia({ objectStore: objects, store, now: later, dryRun: true });
+    expect(dry.removed).toEqual([objects.keyFromUrl(abandoned)]);
+    expect(objects.keys()).toHaveLength(2);
+
+    const result = await sweepUnattachedMedia({ objectStore: objects, store, now: later });
+    expect(result).toEqual({ scanned: 2, removed: [objects.keyFromUrl(abandoned)], failed: [] });
+    expect(objects.keys()).toEqual([objects.keyFromUrl(attached)]);
+    expect(store.attachmentUrls).toHaveBeenCalledWith({ kind: "all" });
+  });
+
+  it("matches files by key, so a changed public base URL never makes an attached file look unattached", async () => {
+    const { objects, upload } = await setup();
+    const url = await upload("sent");
+    const movedBase = url.replace("https://app.example.com/api/siteping/media", "https://cdn.example.net/files");
+    const result = await sweepUnattachedMedia({
+      objectStore: objects,
+      store: storeReferencing(() => [movedBase]),
+      now: new Date(Date.now() + 2 * DAY),
+    });
+    expect(result.removed).toEqual([]);
+    expect(objects.keys()).toHaveLength(1);
+  });
+
+  it("leaves screenshots and other keys of the backend alone", async () => {
+    const { objects } = await setup();
+    await createScreenshotStorage(objects).upload(`data:image/png;base64,${btoa(String.fromCharCode(...PNG))}`, {
+      feedbackId: "f",
+      mimeType: "image/png",
+    });
+    await objects.put({ key: "siteping-media-notours.png", bytes: PNG.slice(), contentType: "image/png" });
+    const result = await sweepUnattachedMedia({
+      objectStore: objects,
+      store: storeReferencing(() => []),
+      now: new Date(Date.now() + 2 * DAY),
+    });
+    expect(result).toEqual({ scanned: 0, removed: [], failed: [] });
+    expect(objects.keys()).toHaveLength(2);
+  });
+
+  it("logs a failed removal and goes on", async () => {
+    const { objects, upload } = await setup();
+    await upload("a");
+    await upload("b");
+    const remove = objects.remove.bind(objects);
+    let calls = 0;
+    objects.remove = async (key) => {
+      calls += 1;
+      if (calls === 1) throw new Error("bucket down");
+      await remove(key);
+    };
+    const warn = vi.fn();
+    const result = await sweepUnattachedMedia({
+      objectStore: objects,
+      store: storeReferencing(() => []),
+      now: new Date(Date.now() + 2 * DAY),
+      logger: { warn },
+    });
+    expect(result.removed).toHaveLength(1);
+    expect(result.failed).toHaveLength(1);
+    expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("refuses to run without a listing on either side, removing nothing", async () => {
+    const { objects } = await setup();
+    const { list: _list, ...unlistable } = objects;
+    await expect(sweepUnattachedMedia({ objectStore: unlistable, store: storeReferencing(() => []) })).rejects.toThrow(
+      /cannot list/,
+    );
+    await expect(sweepUnattachedMedia({ objectStore: objects, store: {} })).rejects.toThrow(/keeps no attachments/);
+    await expect(
+      sweepUnattachedMedia({ objectStore: objects, store: storeReferencing(() => []), olderThanMs: Number.NaN }),
+    ).rejects.toThrow(/olderThanMs/);
+  });
+});
+
+describe("parseS3ListPage", () => {
+  it("reads keys, store times and the continuation token, entities decoded", () => {
+    const page = parseS3ListPage(
+      '<?xml version="1.0"?><ListBucketResult><Contents><Key>a&amp;b</Key><LastModified>2026-12-01T10:00:00.000Z</LastModified></Contents>' +
+        "<Contents><Key>c</Key><LastModified>not a date</LastModified></Contents>" +
+        "<IsTruncated>true</IsTruncated><NextContinuationToken>tok&lt;1</NextContinuationToken></ListBucketResult>",
+    );
+    expect(page.objects).toEqual([{ key: "a&b", storedAt: new Date("2026-12-01T10:00:00.000Z") }]);
+    expect(page.nextContinuationToken).toBe("tok<1");
+    expect(parseS3ListPage("<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>")).toEqual({
+      objects: [],
+      nextContinuationToken: null,
+    });
   });
 });

@@ -5,9 +5,11 @@ import { createSitepingHandler } from "../src/index.js";
 import {
   buildDeliveryPayload,
   buildWebhookPayload,
+  type DiscordWebhookPayload,
   dispatchWebhook,
   dispatchWebhooks,
   type GenericWebhookPayload,
+  type SlackWebhookPayload,
   WEBHOOK_EVENTS,
   type WebhookConfig,
   type WebhookEvent,
@@ -1182,5 +1184,53 @@ describe("webhook events — routing", () => {
     ).toThrow(message);
     expect(() => createSitepingHandler({ store, hooks: { onCommentCreated: () => {} } })).toThrow(message);
     expect(() => createSitepingHandler({ store, webhooks: { url: "https://x.example.com" } })).not.toThrow();
+  });
+});
+
+describe("chat webhooks — attachments", () => {
+  const files = [
+    { url: "https://media.example.com/a.png", mimeType: "image/png", kind: "image", name: "a.png", size: 1 },
+    { url: "https://media.example.com/b.png", mimeType: "image/png", kind: "image", name: "b.png", size: 1 },
+    { url: "https://media.example.com/c.mp4", mimeType: "video/mp4", kind: "video", name: "c.mp4", size: 1 },
+  ] as const;
+  const withFiles: FeedbackRecord = { ...FEEDBACK, attachments: [...files] };
+  const reply = {
+    id: "c1",
+    feedbackId: FEEDBACK.id,
+    projectName: FEEDBACK.projectName,
+    body: "",
+    authorName: "Bob",
+    authorEmail: "bob@example.com",
+    authorRole: "client" as const,
+    clientId: "x",
+    createdAt: new Date("2026-01-01T00:00:00Z"),
+    attachments: [files[2]],
+  };
+
+  it("say how many images and videos a message carries, never their URLs", () => {
+    for (const payload of [
+      buildDeliveryPayload("slack", { event: "feedback.created", feedback: withFiles }),
+      buildDeliveryPayload("discord", { event: "feedback.created", feedback: withFiles }),
+    ]) {
+      const text = JSON.stringify(payload);
+      expect(text).toContain("2 images, 1 video");
+      expect(text).not.toContain("media.example.com");
+    }
+    expect(
+      JSON.stringify(buildDeliveryPayload("slack", { event: "feedback.created", feedback: FEEDBACK })),
+    ).not.toContain("Attachments");
+  });
+
+  it("give a reply of attachments alone a text, which chat services require", () => {
+    const slack = buildDeliveryPayload("slack", { event: "comment.created", comment: reply }) as SlackWebhookPayload;
+    expect(JSON.stringify(slack.blocks[1])).toContain("(attachments only)");
+    expect(JSON.stringify(slack)).toContain("1 video");
+    const discord = buildDeliveryPayload("discord", {
+      event: "comment.created",
+      comment: reply,
+    }) as DiscordWebhookPayload;
+    // Markdown-escaped like every user-facing value: Discord renders "(attachments only)".
+    expect(discord.embeds[0]?.description).toBe("\\(attachments only\\)");
+    expect(discord.embeds[0]?.fields).toContainEqual({ name: "Attachments", value: "1 video", inline: true });
   });
 });

@@ -89,6 +89,9 @@ export interface Translations {
   "attachments.tooLarge": string;
   "attachments.tooMany": string;
   "attachments.open": string;
+  "attachments.added": string;
+  "attachments.removed": string;
+  "attachments.enlarge": string;
 
   // Footer hint bar
   "hints.navigate": string;

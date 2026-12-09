@@ -128,6 +128,7 @@ export type HandlerOptions = Omit<SitepingApiKeyHandlerOptions, "store"> & Prism
 export type PrismaAccessHandlerOptions<Principal extends SitepingPrincipal> = Omit<SitepingAccessHandlerOptions<Principal>, "store"> & PrismaHandlerSource;
 
 export interface PrismaHandlerPrismaSource {
+    attachments?: boolean;
     caseInsensitiveSearch?: boolean;
     prisma: SitepingPrismaClient;
     screenshotStorage?: ScreenshotStorage;
@@ -137,6 +138,7 @@ export interface PrismaHandlerPrismaSource {
 export type PrismaHandlerSource = PrismaHandlerPrismaSource | PrismaHandlerStoreSource;
 
 export interface PrismaHandlerStoreSource {
+    attachments?: never;
     caseInsensitiveSearch?: never;
     prisma?: never;
     screenshotStorage?: never;
@@ -157,6 +159,7 @@ export class PrismaStore implements SitepingStore {
     constructor(prisma: SitepingPrismaClient, options?: PrismaStoreOptions);
     readonly addComment?: (feedbackId: string, data: CommentCreateInput) => Promise<CommentRecord>;
     readonly addCommentIfAbsent?: (feedbackId: string, data: CommentCreateInput) => Promise<CommentCreateOutcome>;
+    readonly attachmentUrls?: (scope: AttachmentScope) => Promise<string[]>;
     private caseInsensitiveSearch;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
     deleteAllFeedbacks(projectName: string): Promise<void>;
@@ -171,6 +174,7 @@ export class PrismaStore implements SitepingStore {
     private inlineScreenshot;
     private insertComment;
     private insertFeedback;
+    private listAttachmentUrls;
     private readonly logger;
     private prisma;
     private removeComment;
@@ -182,6 +186,7 @@ export class PrismaStore implements SitepingStore {
 }
 
 export interface PrismaStoreOptions {
+    attachments?: boolean | undefined;
     caseInsensitiveSearch?: boolean;
     logger?: SitepingWarnLogger | undefined;
     screenshotStorage?: ScreenshotStorage | undefined;
@@ -233,6 +238,7 @@ export { SitepingRequestContext } from "@siteping/server";
 export interface SitepingStore {
     addComment?(feedbackId: string, data: CommentCreateInput): Promise<CommentRecord>;
     addCommentIfAbsent?(feedbackId: string, data: CommentCreateInput): Promise<CommentCreateOutcome>;
+    attachmentUrls?(scope: AttachmentScope): Promise<string[]>;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
     createFeedbackIfAbsent?(data: FeedbackCreateInput): Promise<FeedbackCreateOutcome>;
     deleteAllFeedbacks(projectName: string): Promise<void>;
@@ -401,6 +407,20 @@ interface AnnotationRecord {
 type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
+
+type AttachmentScope = {
+    commentId: string;
+    feedbackId: string;
+    kind: "comment";
+} | {
+    id: string;
+    kind: "feedback";
+} | {
+    kind: "all";
+} | {
+    kind: "project";
+    projectName: string;
+};
 
 const CLOSED_FEEDBACK_STATUSES: readonly [
     "resolved",

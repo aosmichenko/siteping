@@ -1112,10 +1112,20 @@ export const INBOX_CSS = `
 .spd-attachment[data-kind="video"] { grid-column: 1 / -1; }
 .spd-attachment-link {
   display: block;
+  width: 100%;
+  padding: 0;
   overflow: hidden;
   border: 1px solid var(--spd-border);
   border-radius: var(--spd-radius-sm);
   background: var(--spd-raised);
+  cursor: zoom-in;
+}
+.spd-attachment[data-expanded] { grid-column: 1 / -1; }
+.spd-attachment[data-expanded] .spd-attachment-link { cursor: zoom-out; }
+.spd-attachment[data-expanded] .spd-attachment-image {
+  aspect-ratio: auto;
+  max-height: 70vh;
+  object-fit: contain;
 }
 .spd-attachment-link:focus-visible { outline: 2px solid var(--spd-accent-bright); outline-offset: 2px; }
 .spd-attachment-image {
@@ -1135,9 +1145,11 @@ export const INBOX_CSS = `
   overflow: hidden;
   font-size: 11px;
   color: var(--spd-text-3);
+  text-decoration: none;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.spd-attachment-name:hover { text-decoration: underline; }
 .spd-attach-btn {
   display: inline-flex;
   align-items: center;

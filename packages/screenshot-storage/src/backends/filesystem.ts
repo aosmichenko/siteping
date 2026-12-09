@@ -1,4 +1,4 @@
-import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { CONTENT_TYPE_SIDECAR_SUFFIX, UNKNOWN_CONTENT_TYPE } from "../constants/filesystem.js";
 import { CONTENT_TYPE_EXTENSIONS, GENERATED_KEY_PATTERN } from "../constants/screenshots.js";
@@ -72,6 +72,24 @@ export function createFilesystemObjectStore({
       const storedContentType = (await readOptionalFile(`${path}${CONTENT_TYPE_SIDECAR_SUFFIX}`))?.toString("utf8");
       const contentType = storedContentType || (CONTENT_TYPE_BY_EXTENSION.get(extname(key)) ?? UNKNOWN_CONTENT_TYPE);
       return { bytes: new Uint8Array(bytes), contentType };
+    },
+    async *list(prefix) {
+      let names: string[];
+      try {
+        names = await readdir(directory);
+      } catch (error) {
+        if (isMissingFile(error)) return;
+        throw error;
+      }
+      for (const name of names) {
+        if (!name.startsWith(prefix) || !GENERATED_KEY_PATTERN.test(name)) continue;
+        try {
+          yield { key: name, storedAt: (await stat(join(directory, name))).mtime };
+        } catch (error) {
+          // Removed meanwhile.
+          if (!isMissingFile(error)) throw error;
+        }
+      }
     },
   };
 }

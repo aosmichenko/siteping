@@ -25,6 +25,7 @@ export class LocalStorageStore implements SitepingStore {
     constructor(options?: LocalStorageStoreOptions);
     addComment(feedbackId: string, data: CommentCreateInput): Promise<CommentRecord>;
     addCommentIfAbsent(feedbackId: string, data: CommentCreateInput): Promise<CommentCreateOutcome>;
+    attachmentUrls(scope: AttachmentScope): Promise<string[]>;
     private backUp;
     clear(): void;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
@@ -51,6 +52,7 @@ export interface LocalStorageStoreOptions {
 export interface SitepingStore {
     addComment?(feedbackId: string, data: CommentCreateInput): Promise<CommentRecord>;
     addCommentIfAbsent?(feedbackId: string, data: CommentCreateInput): Promise<CommentCreateOutcome>;
+    attachmentUrls?(scope: AttachmentScope): Promise<string[]>;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
     createFeedbackIfAbsent?(data: FeedbackCreateInput): Promise<FeedbackCreateOutcome>;
     deleteAllFeedbacks(projectName: string): Promise<void>;
@@ -166,6 +168,20 @@ interface AnnotationRecord {
 type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
+
+type AttachmentScope = {
+    commentId: string;
+    feedbackId: string;
+    kind: "comment";
+} | {
+    id: string;
+    kind: "feedback";
+} | {
+    kind: "all";
+} | {
+    kind: "project";
+    projectName: string;
+};
 
 const CLOSED_FEEDBACK_STATUSES: readonly [
     "resolved",

@@ -223,6 +223,9 @@ export const commentCreateSchema = z
 // The media route's query: the project the upload is for, and the file's name.
 export const mediaUploadQuerySchema = z.object({
   projectName: z.string().min(1).max(PROJECT_NAME_MAX_LENGTH),
+  // The clientId of the message that will carry the file: the storage binds
+  // the file to it, and only that message may then store it.
+  clientId: clientIdSchema,
   // A display name only: the stored key is random. Clients shorten longer names.
   name: z.string().trim().min(1).max(ATTACHMENT_NAME_MAX_LENGTH).default("attachment"),
 });

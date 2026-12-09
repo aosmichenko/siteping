@@ -24,6 +24,9 @@ function createInMemoryTableGateway(): ScreenshotTableGateway & { rows: Map<stri
     async findRowByKey(key) {
       return rows.get(key);
     },
+    async listKeys(prefix) {
+      return [...rows.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key, createdAt: new Date(0) }));
+    },
   };
 }
 
@@ -78,7 +81,7 @@ describe("createDatabaseObjectStore", () => {
     const store = createDatabaseObjectStore({
       name: "test-db",
       publicBaseUrl: PUBLIC_BASE_URL,
-      gateway: { insertRow: failing, deleteRowByKey: failing, findRowByKey: failing },
+      gateway: { insertRow: failing, deleteRowByKey: failing, findRowByKey: failing, listKeys: failing },
     });
 
     const queries: [statement: string, run: () => Promise<unknown> | undefined][] = [

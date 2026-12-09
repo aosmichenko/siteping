@@ -1,15 +1,17 @@
 import { isStoreNotFound, type SitepingStore } from "@siteping/core";
 import { ERROR_MESSAGES } from "../constants.js";
+import { type ResolvedMedia, removeMediaFiles } from "../media.js";
 import type { Pipeline, Scope } from "../pipeline.js";
 import { commentDeleteSchema } from "../validation.js";
 
 interface DeleteCommentDependencies<Principal> {
   store: SitepingStore;
   pipeline: Pipeline<Principal>;
+  media: ResolvedMedia | null;
 }
 
 /** `DELETE` with a `commentId` — remove that comment from a feedback's thread. */
-export function deleteCommentOperation<Principal>({ store, pipeline }: DeleteCommentDependencies<Principal>) {
+export function deleteCommentOperation<Principal>({ store, pipeline, media }: DeleteCommentDependencies<Principal>) {
   return async (scope: Scope<Principal>, body: unknown): Promise<Response> => {
     const payload = pipeline.validate(scope, commentDeleteSchema, body);
     if (!payload.ok) return payload.response;
@@ -26,7 +28,13 @@ export function deleteCommentOperation<Principal>({ store, pipeline }: DeleteCom
         return pipeline.error(scope, 404, ERROR_MESSAGES.feedbackNotFound);
       }
 
+      // The reply's files go with it: listed now, removed once it is gone.
+      const files =
+        media && store.attachmentUrls ? await store.attachmentUrls({ kind: "comment", feedbackId, commentId }) : [];
       await store.deleteComment(feedbackId, commentId);
+      await removeMediaFiles(media, files, (url, error) =>
+        pipeline.logError(scope, "[siteping] Failed to delete an attachment", { error, url, commentId }),
+      );
       return pipeline.json(scope, { deleted: true });
     } catch (error) {
       if (isStoreNotFound(error)) return pipeline.error(scope, 404, ERROR_MESSAGES.commentNotFound);

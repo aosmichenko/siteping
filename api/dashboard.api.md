@@ -278,6 +278,7 @@ export type SitepingLocale = (string & {}) | BuiltinLocale;
 export interface SitepingStore {
     addComment?(feedbackId: string, data: CommentCreateInput): Promise<CommentRecord>;
     addCommentIfAbsent?(feedbackId: string, data: CommentCreateInput): Promise<CommentCreateOutcome>;
+    attachmentUrls?(scope: AttachmentScope): Promise<string[]>;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
     createFeedbackIfAbsent?(data: FeedbackCreateInput): Promise<FeedbackCreateOutcome>;
     deleteAllFeedbacks(projectName: string): Promise<void>;
@@ -296,10 +297,13 @@ export type TranslationKey = keyof Translations;
 export interface Translations {
     "attachments.add": string;
     "attachments.addAria": string;
+    "attachments.added": string;
+    "attachments.enlarge": string;
     "attachments.failed": string;
     "attachments.label": string;
     "attachments.open": string;
     "attachments.remove": string;
+    "attachments.removed": string;
     "attachments.tooLarge": string;
     "attachments.tooMany": string;
     "attachments.unsupported": string;
@@ -479,6 +483,20 @@ type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
 
+type AttachmentScope = {
+    commentId: string;
+    feedbackId: string;
+    kind: "comment";
+} | {
+    id: string;
+    kind: "feedback";
+} | {
+    kind: "all";
+} | {
+    kind: "project";
+    projectName: string;
+};
+
 const BUILTIN_LOCALES: readonly [
     "en",
     "fr",
@@ -563,6 +581,7 @@ type FeedbackUpdateInput = {
 };
 
 interface InboxUploadOptions {
+    clientId: string;
     mimeType: AttachmentMimeType;
     onProgress?: ((fraction: number) => void) | undefined;
     signal?: AbortSignal | undefined;

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import { customType, type PgDatabase, type PgQueryResultHKT, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import {
   DEFAULT_SCREENSHOTS_TABLE_NAME,
@@ -78,6 +78,13 @@ export function createPgScreenshotObjectStore(
           .where(eq(table.key, key))
           .limit(1);
         return row;
+      },
+      // `_` is a LIKE wildcard: the store keeps only the keys that really start with `prefix`.
+      async listKeys(prefix) {
+        return db
+          .select({ key: table.key, createdAt: table.createdAt })
+          .from(table)
+          .where(like(table.key, `${prefix}%`));
       },
     },
   });

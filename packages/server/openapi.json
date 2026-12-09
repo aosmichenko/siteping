@@ -194,6 +194,18 @@
             "description": "Media route only: the project the file is attached in."
           },
           {
+            "name": "clientId",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 191,
+              "pattern": "^[a-zA-Z0-9_-]+$"
+            },
+            "description": "Media route only: the file's name, for display."
+          },
+          {
             "name": "name",
             "in": "query",
             "required": false,

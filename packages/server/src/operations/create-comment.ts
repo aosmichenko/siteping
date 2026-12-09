@@ -34,7 +34,7 @@ export function createCommentOperation<Principal>({
     const payload = pipeline.validate(scope, commentCreateSchema, body);
     if (!payload.ok) return payload.response;
     // Only files this handler stored: a reply cannot point viewers elsewhere.
-    const attachments = checkAttachments(media, payload.value.attachments);
+    const attachments = await checkAttachments(media, payload.value.attachments, payload.value.clientId);
     if (!attachments.ok) return pipeline.error(scope, 400, attachments.error);
     const validated = { ...payload.value, attachments: attachments.value };
 

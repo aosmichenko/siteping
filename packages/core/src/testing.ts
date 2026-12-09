@@ -246,7 +246,8 @@ export function testSitepingStore(
         expect(record.screenshotRegion).toEqual(region);
       });
 
-      it("persists attachments in order, and none as an empty list", async () => {
+      it("persists attachments in order, and none as an empty list (when implemented)", async () => {
+        if (!store.attachmentUrls) return;
         const record = await store.createFeedback(createInput({ attachments: ATTACHMENTS }));
         expect(record.attachments).toEqual(ATTACHMENTS);
         const plain = await store.createFeedback(createInput());
@@ -574,8 +575,10 @@ export function testSitepingStore(
           console: [{ level: "warn", timestamp: "2026-01-01T00:00:00.000Z", message: "slow" }],
           network: [],
         };
+        // Attachments only where the store keeps them (`attachmentUrls`).
+        const attachments = store.attachmentUrls ? ATTACHMENTS : undefined;
         const created = await store.createFeedback(
-          createInput({ clientId: "round-trip", screenshotRegion, diagnostics, attachments: ATTACHMENTS }),
+          createInput({ clientId: "round-trip", screenshotRegion, diagnostics, ...(attachments && { attachments }) }),
         );
 
         for (const record of await reread("round-trip")) {
@@ -583,7 +586,7 @@ export function testSitepingStore(
           expect(record?.annotations).toEqual(created.annotations);
           expect(record?.screenshotRegion).toEqual(screenshotRegion);
           expect(record?.diagnostics).toEqual(diagnostics);
-          expect(record?.attachments).toEqual(ATTACHMENTS);
+          if (attachments) expect(record?.attachments).toEqual(attachments);
         }
       });
 
@@ -993,6 +996,52 @@ export function testSitepingStore(
     // store without `addComment` / `deleteComment`, and runs once it has them
     // ------------------------------------------------------------------
 
+    describe("attachment URLs", () => {
+      const urlsOf = (attachments: ReadonlyArray<{ url: string }>) => attachments.map((a) => a.url);
+      const media = (name: string): MediaAttachment => ({
+        url: `https://media.example.com/${name}.png`,
+        mimeType: "image/png",
+        kind: "image",
+        name,
+        size: 1,
+      });
+
+      it("lists a feedback's own and its thread's, a reply's, a project's and every one (when implemented)", async () => {
+        if (!store.attachmentUrls) return;
+        const a = await store.createFeedback(
+          createInput({ clientId: "att-a", projectName: "att-p1", attachments: [media("a1"), media("a2")] }),
+        );
+        const b = await store.createFeedback(
+          createInput({ clientId: "att-b", projectName: "att-p2", attachments: [media("b1")] }),
+        );
+        await store.createFeedback(createInput({ clientId: "att-c", projectName: "att-p1" }));
+        let reply: { id: string } | undefined;
+        if (store.addComment) {
+          reply = await store.addComment(a.id, commentInput({ body: "", attachments: [media("r1")] }));
+          await store.addComment(b.id, commentInput({ attachments: [media("r2")] }));
+        }
+        const sorted = async (scope: Parameters<NonNullable<typeof store.attachmentUrls>>[0]) =>
+          (await store.attachmentUrls?.(scope))?.slice().sort();
+        const thread = store.addComment ? ["https://media.example.com/r1.png"] : [];
+
+        expect(await sorted({ kind: "feedback", id: a.id })).toEqual(
+          [...urlsOf([media("a1"), media("a2")]), ...thread].sort(),
+        );
+        expect(await sorted({ kind: "project", projectName: "att-p1" })).toEqual(
+          [...urlsOf([media("a1"), media("a2")]), ...thread].sort(),
+        );
+        if (reply) {
+          expect(await sorted({ kind: "comment", feedbackId: a.id, commentId: reply.id })).toEqual(thread);
+          // Scoped to its thread: the reply under another feedback's id is nothing.
+          expect(await sorted({ kind: "comment", feedbackId: b.id, commentId: reply.id })).toEqual([]);
+        }
+        expect(await sorted({ kind: "feedback", id: "missing" })).toEqual([]);
+        expect(await sorted({ kind: "project", projectName: "att-none" })).toEqual([]);
+        const all = await sorted({ kind: "all" });
+        for (const url of [...urlsOf([media("a1"), media("a2"), media("b1")]), ...thread]) expect(all).toContain(url);
+      });
+    });
+
     describe("comments", () => {
       /** Every read path of the store, for one feedback: list, clientId lookup. */
       async function threadsOf(clientId: string, projectName = "test-project") {
@@ -1012,7 +1061,7 @@ export function testSitepingStore(
       });
 
       it("keeps a reply's attachments on its answer and on every read, an empty body allowed (when implemented)", async () => {
-        if (!store.addComment) return;
+        if (!store.addComment || !store.attachmentUrls) return;
 
         const fb = await store.createFeedback(createInput({ clientId: "attached-thread" }));
         const reply = await store.addComment(fb.id, commentInput({ body: "", attachments: ATTACHMENTS }));

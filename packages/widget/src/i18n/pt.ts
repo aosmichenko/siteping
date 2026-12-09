@@ -178,6 +178,9 @@ export const pt: Translations = {
   "attachments.tooLarge": "{name} é grande demais (máx. {size}).",
   "attachments.tooMany": "No máximo {count} arquivos por mensagem.",
   "attachments.open": "Abrir {name}",
+  "attachments.added": "{name} anexado",
+  "attachments.removed": "{name} removido",
+  "attachments.enlarge": "Ampliar {name}",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Atalhos de teclado",

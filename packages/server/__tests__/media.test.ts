@@ -29,19 +29,19 @@ const MP4 = Uint8Array.from([0, 0, 0, 0x18, ...new TextEncoder().encode("ftypiso
 const MOV = Uint8Array.from([0, 0, 0, 0x14, ...new TextEncoder().encode("ftypqt  "), 0, 0, 0, 0]);
 const WEBM = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81]);
 
-/** An in-memory `MediaStorage`: random URLs under `MEDIA_BASE`, owned while stored. */
+/** An in-memory `MediaStorage`: random URLs under `MEDIA_BASE`, owned for the message they were uploaded for. */
 function memoryMedia() {
-  const files = new Map<string, { bytes: Uint8Array; mimeType: string; projectName: string }>();
+  const files = new Map<string, { bytes: Uint8Array; mimeType: string; projectName: string; clientId: string }>();
   let next = 0;
   const storage: MediaStorage & { files: typeof files } = {
     files,
-    async upload(bytes, { mimeType, projectName }) {
+    async upload(bytes, { mimeType, projectName, clientId }) {
       next += 1;
       const url = `${MEDIA_BASE}/file-${next}-${Math.random().toString(16).slice(2)}`;
-      files.set(url, { bytes: bytes.slice(), mimeType, projectName });
+      files.set(url, { bytes: bytes.slice(), mimeType, projectName, clientId });
       return { url };
     },
-    owns: (url) => files.has(url),
+    owns: (url, clientId) => files.get(url)?.clientId === clientId,
     async delete(url) {
       files.delete(url);
     },
@@ -49,11 +49,13 @@ function memoryMedia() {
   return storage;
 }
 
+const DEFAULT_UPLOAD_CLIENT_ID = "upload-client";
+
 function upload(
   handler: SitepingHandler,
   bytes: Uint8Array,
   contentType: string,
-  query: Record<string, string> = { projectName: PROJECT, name: "shot.png" },
+  query: Record<string, string> = { projectName: PROJECT, clientId: DEFAULT_UPLOAD_CLIENT_ID, name: "shot.png" },
   headers: Record<string, string> = {},
 ): Promise<Response> {
   return handler.POST(
@@ -75,8 +77,14 @@ function post(handler: SitepingHandler, body: unknown, headers: Record<string, s
   );
 }
 
-async function uploaded(handler: SitepingHandler, bytes: Uint8Array, contentType: string, name: string) {
-  const response = await upload(handler, bytes, contentType, { projectName: PROJECT, name });
+async function uploaded(
+  handler: SitepingHandler,
+  bytes: Uint8Array,
+  contentType: string,
+  name: string,
+  clientId: string,
+) {
+  const response = await upload(handler, bytes, contentType, { projectName: PROJECT, clientId, name });
   expect(response.status).toBe(201);
   return (await response.json()) as MediaAttachment;
 }
@@ -84,10 +92,10 @@ async function uploaded(handler: SitepingHandler, bytes: Uint8Array, contentType
 let clientIds = 0;
 const nextClientId = () => `media-${++clientIds}`;
 
-async function createFeedback(handler: SitepingHandler, attachments?: MediaAttachment[]) {
+async function createFeedback(handler: SitepingHandler, attachments?: MediaAttachment[], clientId = nextClientId()) {
   const response = await post(handler, {
     ...validPayloadNoAnnotations,
-    clientId: nextClientId(),
+    clientId,
     ...(attachments && { attachments }),
   });
   return response;
@@ -120,11 +128,15 @@ describe("media route — POST with a file body", () => {
       [WEBM, "video/webm", "video"],
     ];
     for (const [bytes, mimeType, kind] of cases) {
-      const response = await upload(handler, bytes, mimeType, { projectName: PROJECT, name: "  clip  " });
+      const response = await upload(handler, bytes, mimeType, {
+        projectName: PROJECT,
+        clientId: "c-1",
+        name: "  clip  ",
+      });
       expect(response.status).toBe(201);
       const attachment = responseSchemas.attachment.parse(await response.json());
       expect(attachment).toEqual({ url: expect.any(String), mimeType, kind, name: "clip", size: bytes.byteLength });
-      expect(storage.files.get(attachment.url)).toEqual({ bytes, mimeType, projectName: PROJECT });
+      expect(storage.files.get(attachment.url)).toEqual({ bytes, mimeType, projectName: PROJECT, clientId: "c-1" });
     }
   });
 
@@ -137,7 +149,7 @@ describe("media route — POST with a file body", () => {
 
   it("names a file `attachment` when the query names none", async () => {
     const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage: memoryMedia() } });
-    const response = await upload(handler, PNG, "image/png", { projectName: PROJECT });
+    const response = await upload(handler, PNG, "image/png", { projectName: PROJECT, clientId: "c" });
     expect(await response.json()).toMatchObject({ name: "attachment" });
   });
 
@@ -191,7 +203,7 @@ describe("media route — POST with a file body", () => {
       media: { storage: memoryMedia(), maxImageBytes: 16 },
     });
     const response = await handler.POST(
-      new Request(`${ENDPOINT}?projectName=${PROJECT}`, {
+      new Request(`${ENDPOINT}?projectName=${PROJECT}&clientId=c`, {
         method: "POST",
         headers: { "Content-Type": "image/png", "Content-Length": "1000000" },
         body: PNG.slice(),
@@ -202,8 +214,11 @@ describe("media route — POST with a file body", () => {
 
   it("validates the project in the query", async () => {
     const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage: memoryMedia() } });
-    expect((await upload(handler, PNG, "image/png", {})).status).toBe(400);
-    expect((await upload(handler, PNG, "image/png", { projectName: "x".repeat(500) })).status).toBe(400);
+    expect((await upload(handler, PNG, "image/png", { clientId: "c" })).status).toBe(400);
+    expect((await upload(handler, PNG, "image/png", { projectName: "x".repeat(500), clientId: "c" })).status).toBe(400);
+    // The message the file is for: required, and a URL-safe id like every clientId.
+    expect((await upload(handler, PNG, "image/png", { projectName: PROJECT })).status).toBe(400);
+    expect((await upload(handler, PNG, "image/png", { projectName: PROJECT, clientId: "../x" })).status).toBe(400);
   });
 
   it("answers 501 without media storage", async () => {
@@ -220,8 +235,8 @@ describe("media route — POST with a file body", () => {
       access: { authenticate: () => ({ id: "u1" }), authorize },
       media: { storage: memoryMedia() },
     });
-    expect((await upload(handler, PNG, "image/png", { projectName: "open" })).status).toBe(201);
-    expect((await upload(handler, PNG, "image/png", { projectName: "closed" })).status).toBe(403);
+    expect((await upload(handler, PNG, "image/png", { projectName: "open", clientId: "c" })).status).toBe(201);
+    expect((await upload(handler, PNG, "image/png", { projectName: "closed", clientId: "c" })).status).toBe(403);
     expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ action: "uploadMedia", projectName: "closed" }));
   });
 
@@ -233,11 +248,10 @@ describe("media route — POST with a file body", () => {
       media: { storage: memoryMedia() },
     });
     const origin = { Origin: "https://site.example" };
-    expect((await upload(handler, PNG, "image/png", { projectName: PROJECT }, origin)).status).toBe(201);
-    expect(
-      (await upload(handler, PNG, "image/png", { projectName: PROJECT }, { Origin: "https://evil.example" })).status,
-    ).toBe(403);
-    expect((await upload(handler, PNG, "text/plain", { projectName: PROJECT }, origin)).status).toBe(415);
+    const query = { projectName: PROJECT, clientId: "c" };
+    expect((await upload(handler, PNG, "image/png", query, origin)).status).toBe(201);
+    expect((await upload(handler, PNG, "image/png", query, { Origin: "https://evil.example" })).status).toBe(403);
+    expect((await upload(handler, PNG, "text/plain", query, origin)).status).toBe(415);
   });
 
   it("answers 500, logged, when the storage fails", async () => {
@@ -255,11 +269,11 @@ describe("media route — POST with a file body", () => {
 describe("attachments on feedbacks and replies", () => {
   it("stores a feedback's attachments, stamps their kind, and serves them on the list", async () => {
     const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage: memoryMedia() } });
-    const image = await uploaded(handler, PNG, "image/png", "header.png");
-    const video = await uploaded(handler, MP4, "video/mp4", "checkout.mp4");
+    const image = await uploaded(handler, PNG, "image/png", "header.png", "fb-1");
+    const video = await uploaded(handler, MP4, "video/mp4", "checkout.mp4", "fb-1");
 
-    // A client claiming the wrong kind does not get it stored.
-    const response = await createFeedback(handler, [image, { ...video, kind: "image" }]);
+    // A client claiming the wrong kind does not get it stored; a file listed twice is stored once.
+    const response = await createFeedback(handler, [image, { ...video, kind: "image" }, image], "fb-1");
     expect(response.status).toBe(201);
     const feedback = responseSchemas.feedback.parse(await response.json()) as FeedbackResponse;
     expect(feedback.attachments).toEqual([image, video]);
@@ -274,9 +288,12 @@ describe("attachments on feedbacks and replies", () => {
     const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage: memoryMedia() } });
     const feedback = (await (await createFeedback(handler)).json()) as FeedbackResponse;
     expect(feedback.attachments).toEqual([]);
-    const video = await uploaded(handler, WEBM, "video/webm", "repro.webm");
+    const video = await uploaded(handler, WEBM, "video/webm", "repro.webm", "reply-1");
 
-    const response = await post(handler, commentBody(feedback.id, { body: "   ", attachments: [video] }));
+    const response = await post(
+      handler,
+      commentBody(feedback.id, { body: "   ", attachments: [video], clientId: "reply-1" }),
+    );
     expect(response.status).toBe(201);
     const comment = responseSchemas.comment.parse(await response.json()) as CommentResponse;
     expect(comment).toMatchObject({ body: "", attachments: [video] });
@@ -327,24 +344,37 @@ describe("attachments on feedbacks and replies", () => {
   it("refuses an attachment of a type the server stopped taking", async () => {
     const storage = memoryMedia();
     const before = createSitepingHandler({ store: new MemoryStore(), media: { storage } });
-    const video = await uploaded(before, MP4, "video/mp4", "clip.mp4");
+    const video = await uploaded(before, MP4, "video/mp4", "clip.mp4", "fb-2");
     const after = createSitepingHandler({ store: new MemoryStore(), media: { storage, mimeTypes: ["image/png"] } });
-    expect((await createFeedback(after, [video])).status).toBe(400);
+    expect((await createFeedback(after, [video], "fb-2")).status).toBe(400);
   });
 
   it("refuses more attachments than a message carries, and a non-http URL", async () => {
     const storage = memoryMedia();
     const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage } });
-    const image = await uploaded(handler, PNG, "image/png", "a.png");
+    const image = await uploaded(handler, PNG, "image/png", "a.png", "fb-3");
     expect(
       (
         await createFeedback(
           handler,
           Array.from({ length: 7 }, () => image),
+          "fb-3",
         )
       ).status,
     ).toBe(400);
-    expect((await createFeedback(handler, [{ ...image, url: "javascript:alert(1)" }])).status).toBe(400);
+    expect((await createFeedback(handler, [{ ...image, url: "javascript:alert(1)" }], "fb-3")).status).toBe(400);
+  });
+
+  it("refuses a file uploaded for another message: each file belongs to one record", async () => {
+    const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage: memoryMedia() } });
+    const image = await uploaded(handler, PNG, "image/png", "a.png", "owner");
+    const stolen = await createFeedback(handler, [image], "someone-else");
+    expect(stolen.status).toBe(400);
+    expect(await stolen.json()).toEqual({ error: "An attachment was not uploaded to this server" });
+    expect((await createFeedback(handler, [image], "owner")).status).toBe(201);
+    // The owner's replay resolves to the stored record; nobody else may claim the file.
+    const feedback = (await (await createFeedback(handler, [], "other")).json()) as FeedbackResponse;
+    expect((await post(handler, commentBody(feedback.id, { attachments: [image] }))).status).toBe(400);
   });
 
   it("advertises what it accepts on the list, and nothing without storage", async () => {
@@ -381,6 +411,21 @@ describe("media options", () => {
     return null;
   };
 
+  it("refuse a store that keeps no attachments — a Prisma schema not synced, a custom store", () => {
+    // A store like any other, but without `attachmentUrls`.
+    const store = new Proxy(new MemoryStore(), {
+      get: (target, property, receiver) =>
+        property === "attachmentUrls" ? undefined : Reflect.get(target, property, receiver),
+    });
+    try {
+      createSitepingHandler({ store, media: { storage: memoryMedia() } });
+      expect.unreachable();
+    } catch (error) {
+      expect(isSitepingConfigError(error) && error.code).toBe("CONFIG_MEDIA_INVALID");
+      expect(String(error)).toMatch(/npx @siteping\/cli sync/);
+    }
+  });
+
   it("refuse a storage that cannot upload or tell its own URLs", () => {
     expect(configError({ storage: {} })).toBe("CONFIG_MEDIA_INVALID");
     expect(configError({ storage: { upload: async () => ({ url: "" }) } })).toBe("CONFIG_MEDIA_INVALID");
@@ -393,5 +438,87 @@ describe("media options", () => {
     expect(configError({ storage, mimeTypes: ["image/svg+xml"] })).toBe("CONFIG_MEDIA_INVALID");
     expect(configError({ storage, mimeTypes: [] })).toBe("CONFIG_MEDIA_INVALID");
     expect(configError({ storage, mimeTypes: ["IMAGE/PNG"] })).toBeNull();
+  });
+});
+
+describe("attachments go with their messages", () => {
+  /** A handler with media over a fresh memory store, and helpers to fill it. */
+  async function setup(options: { failDelete?: boolean } = {}) {
+    const storage = memoryMedia();
+    if (options.failDelete) {
+      storage.delete = async () => {
+        throw new Error("bucket down");
+      };
+    }
+    const error = vi.fn();
+    const handler = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage },
+      requireAuthForDestructive: false,
+      logger: { error },
+    });
+    const feedbackWithFiles = async (clientId: string, projectName = PROJECT) => {
+      const files = [
+        await uploaded(handler, PNG, "image/png", "a.png", clientId),
+        await uploaded(handler, MP4, "video/mp4", "b.mp4", clientId),
+      ];
+      const response = await post(handler, { ...validPayloadNoAnnotations, projectName, clientId, attachments: files });
+      expect(response.status).toBe(201);
+      return { feedback: (await response.json()) as FeedbackResponse, files };
+    };
+    const replyWithFile = async (feedbackId: string, clientId: string) => {
+      const file = await uploaded(handler, WEBM, "video/webm", "r.webm", clientId);
+      const response = await post(handler, commentBody(feedbackId, { attachments: [file], clientId }));
+      expect(response.status).toBe(201);
+      return { comment: (await response.json()) as CommentResponse, file };
+    };
+    const remove = (body: unknown) =>
+      handler.DELETE(
+        new Request(ENDPOINT, {
+          method: "DELETE",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }),
+      );
+    return { storage, handler, error, feedbackWithFiles, replyWithFile, remove };
+  }
+
+  it("deleting a reply deletes its files, and only them", async () => {
+    const { storage, feedbackWithFiles, replyWithFile, remove } = await setup();
+    const { feedback, files } = await feedbackWithFiles("fb-a");
+    const { comment, file } = await replyWithFile(feedback.id, "reply-a");
+    expect((await remove({ projectName: PROJECT, feedbackId: feedback.id, commentId: comment.id })).status).toBe(200);
+    expect(storage.files.has(file.url)).toBe(false);
+    for (const kept of files) expect(storage.files.has(kept.url)).toBe(true);
+  });
+
+  it("deleting a feedback deletes its files and its thread's", async () => {
+    const { storage, feedbackWithFiles, replyWithFile, remove } = await setup();
+    const { feedback, files } = await feedbackWithFiles("fb-b");
+    const other = await feedbackWithFiles("fb-c");
+    const { file } = await replyWithFile(feedback.id, "reply-b");
+    expect((await remove({ projectName: PROJECT, id: feedback.id })).status).toBe(200);
+    for (const gone of [...files, file]) expect(storage.files.has(gone.url)).toBe(false);
+    for (const kept of other.files) expect(storage.files.has(kept.url)).toBe(true);
+  });
+
+  it("deleting a project deletes every file of it, and no other project's", async () => {
+    const { storage, feedbackWithFiles, replyWithFile, remove } = await setup();
+    const a = await feedbackWithFiles("fb-d");
+    const { file } = await replyWithFile(a.feedback.id, "reply-d");
+    const elsewhere = await feedbackWithFiles("fb-e", "another-project");
+    expect((await remove({ projectName: PROJECT, deleteAll: true })).status).toBe(200);
+    for (const gone of [...a.files, file]) expect(storage.files.has(gone.url)).toBe(false);
+    for (const kept of elsewhere.files) expect(storage.files.has(kept.url)).toBe(true);
+  });
+
+  it("a file that cannot be deleted is logged, and the delete still succeeds", async () => {
+    const { feedbackWithFiles, remove, error } = await setup({ failDelete: true });
+    const { feedback } = await feedbackWithFiles("fb-f");
+    expect((await remove({ projectName: PROJECT, id: feedback.id })).status).toBe(200);
+    expect(error).toHaveBeenCalledWith(
+      "[siteping] Failed to delete an attachment",
+      expect.objectContaining({ url: expect.stringContaining(MEDIA_BASE) }),
+    );
   });
 });

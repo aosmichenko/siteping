@@ -198,7 +198,7 @@ export function createEndpointSource(options: EndpointSourceOptions): InboxSourc
       const label = "Failed to upload attachment";
       const url = withSearchParams(
         endpoint,
-        new URLSearchParams({ projectName, name: file.name.slice(0, 200) || "attachment" }),
+        new URLSearchParams({ projectName, clientId: options.clientId, name: file.name.slice(0, 200) || "attachment" }),
       );
       const fileHeaders = Object.fromEntries(
         Object.entries(await buildHeaders(false)).filter(([name]) => name.toLowerCase() !== "content-type"),

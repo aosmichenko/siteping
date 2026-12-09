@@ -32,6 +32,7 @@ export {
   type ScreenshotObject,
   type ScreenshotObjectStore,
   ScreenshotUploadRejectedError,
+  type StoredObjectInfo,
 } from "./core/object-store.js";
 export { createPublicUrlMapping } from "./core/public-url.js";
 export {
@@ -45,3 +46,9 @@ export {
   type ScreenshotServeHandlerOptions,
   type ScreenshotServeRequestTarget,
 } from "./core/serve-handler.js";
+export {
+  DEFAULT_UNATTACHED_MEDIA_GRACE_MS,
+  type SweepUnattachedMediaOptions,
+  type SweepUnattachedMediaResult,
+  sweepUnattachedMedia,
+} from "./core/sweep-media.js";

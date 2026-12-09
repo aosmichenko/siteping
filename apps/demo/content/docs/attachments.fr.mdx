@@ -1,0 +1,139 @@
+---
+title: Pièces jointes
+description: Images et vidéos sur un feedback et sur chaque réponse de son fil — envoyées dans votre propre stockage, vérifiées par le serveur, affichées dans le widget et le tableau de bord, supprimées avec leur message.
+---
+
+Le message d'un feedback et chaque réponse de son [fil](/fr/docs/comments) peuvent porter des images et des vidéos à côté de leur texte : une capture de la mise en page cassée, l'enregistrement sur téléphone du bug de paiement. Les fichiers vont dans le stockage de votre choix (un bucket compatible S3, le système de fichiers, une table de base de données) ; les messages ne gardent que leurs URL.
+
+Les pièces jointes sont désactivées tant que le serveur n'a pas de stockage de médias. Les clients l'apprennent par la réponse de liste (`capabilities.attachments`) et ne proposent de joindre un fichier qu'à ce moment-là.
+
+## Les activer
+
+Le store doit garder les pièces jointes : `@siteping/adapter-memory`, `@siteping/adapter-localstorage` et `@siteping/adapter-drizzle` le font ; avec Prisma, lancez `npx @siteping/cli sync` pour que le schéma ait les colonnes `attachments`, puis régénérez le client. Sur un store qui n'en garde aucune, `createSitepingHandler` refuse `media` au démarrage (`CONFIG_MEDIA_INVALID`) plutôt que d'accepter des fichiers qu'aucun message ne pourrait porter.
+
+```ts
+// app/api/siteping/route.ts
+import { createSitepingHandler } from "@siteping/adapter-prisma";
+import { createMediaStorage } from "@siteping/screenshot-storage";
+import { createS3ObjectStore } from "@siteping/screenshot-storage/s3";
+
+export const mediaObjects = createS3ObjectStore({
+  /* endpoint, region, bucket, identifiants, publicBaseUrl… */
+  timeoutMs: 300_000, // une vidéo de 100 Mo prend plus que les 5 s par défaut
+});
+
+export const { GET, POST, PATCH, DELETE, OPTIONS } = createSitepingHandler({
+  prisma,
+  apiKey: process.env.SITEPING_API_KEY,
+  media: { storage: createMediaStorage(mediaObjects) },
+});
+```
+
+`PrismaStore` lit les colonnes dans le client généré ; passez `attachments: true` quand cette détection ne les voit pas.
+
+Un backend sans URL publique propre (système de fichiers, base de données, mémoire) est servi par `createMediaServeHandler`, sur le chemin vers lequel pointe son `publicBaseUrl` :
+
+```ts
+// app/api/siteping/media/[key]/route.ts
+import { createMediaServeHandler } from "@siteping/screenshot-storage";
+import { mediaObjects } from "@/lib/siteping-media"; // l'object store donné à createMediaStorage
+
+export const { GET, HEAD } = createMediaServeHandler(mediaObjects);
+```
+
+Il répond aux plages d'octets (`206 Partial Content`) : Safari ne lit une `<video>` que depuis un serveur qui le fait. Chaque réponse est mise en bac à sable (`Content-Security-Policy`, `nosniff`), et seuls les types de pièces jointes sont servis en ligne.
+
+### Options de `media`
+
+| Option | Par défaut | |
+|---|---|---|
+| `storage` | (obligatoire) | Un `MediaStorage` : `createMediaStorage(objectStore)`, ou le vôtre `{ upload, owns, delete? }` |
+| `mimeTypes` | tous les types ci-dessous | Les types acceptés, un sous-ensemble de `ATTACHMENT_MIME_TYPES` |
+| `maxImageBytes` | 10 Mio | Image la plus lourde |
+| `maxVideoBytes` | 100 Mio | Vidéo la plus lourde |
+
+Types : `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` et `video/quicktime` (enregistrements d'iPhone et de macOS). Le SVG n'est jamais accepté : ouvert directement, il exécute ses scripts avec l'origine qui le sert. Un message porte au plus 6 pièces jointes (`MAX_ATTACHMENTS_PER_MESSAGE`).
+
+Le serveur garde un envoi en mémoire le temps de le vérifier et de le stocker : une vidéo de 100 Mo coûte 100 Mo de RAM pour cette requête. Les gros envois rencontrent aussi les limites de votre plateforme : le plafond de corps de requête d'une fonction serverless (4,5 Mo sur Vercel) s'applique aussi à l'envoi. Hébergez l'endpoint vous-même, ou baissez `maxVideoBytes`, pour les vidéos.
+
+## Chaque fichier appartient à un message
+
+Chaque envoi nomme le message auquel il est destiné (son `clientId`), et `createMediaStorage` y lie le fichier : la clé contient une empreinte à sens unique de ce `clientId` à côté de 128 bits aléatoires. Un feedback ou une réponse ne peut porter que les fichiers envoyés pour lui ; une URL d'un autre message, d'un autre hôte ou d'un autre espace de noms répond `400`. Chaque fichier stocké a donc exactement un propriétaire, et :
+
+- **Supprimer une réponse supprime ses fichiers ; supprimer un feedback supprime les siens et ceux de son fil ; supprimer un projet les supprime tous.** Le handler les liste avant la suppression (`SitepingStore.attachmentUrls`) et les retire une fois les lignes parties, quelques-uns à la fois. Un fichier impossible à retirer est journalisé, et la suppression réussit quand même.
+- **Un renvoi réutilise les fichiers.** Un message est idempotent sur son `clientId`, comme toute écriture : un envoi relancé est stocké une fois, avec les fichiers envoyés pour lui.
+
+## Les envois qu'aucun message ne porte
+
+Un fichier est envoyé dès qu'il est choisi, avant son message : un visiteur qui ferme la page le laisse derrière lui, comme quiconque envoie un fichier sans publier. `sweepUnattachedMedia` les retire. Lancez-le à intervalle régulier :
+
+```ts
+import { sweepUnattachedMedia } from "@siteping/screenshot-storage";
+
+const { removed } = await sweepUnattachedMedia({ objectStore: mediaObjects, store });
+```
+
+Il liste chaque pièce jointe que le store référence, puis chaque objet média plus ancien que `olderThanMs` (24 heures par défaut : un visiteur peut encore être en train d'écrire), et retire ceux qu'aucun message ne porte. Les fichiers sont comparés par clé, si bien qu'un `publicBaseUrl` modifié ne fait jamais passer un fichier joint pour orphelin ; `dryRun: true` liste ce qu'il retirerait. L'object store doit savoir lister ses objets : les backends S3, système de fichiers, base de données et mémoire le font.
+
+La route d'envoi est publique partout où l'envoi de feedback l'est (le widget publie depuis le navigateur des visiteurs) : limitez le débit de `POST` devant l'endpoint, comme pour les feedbacks.
+
+## Dans le widget et le tableau de bord
+
+- **Le formulaire de feedback** gagne un bouton **Joindre** dès que le serveur annonce les pièces jointes. Les fichiers partent dès qu'ils sont choisis (une vignette par fichier, avec sa progression) ; Envoyer attend les envois encore en cours. Déposez des fichiers sur le formulaire, ou collez une capture dans le champ de texte. Un feedback a toujours besoin de son texte.
+- **La zone de réponse** de la vue de détail du panneau et du tiroir du tableau de bord fait de même. Une réponse peut n'être que des fichiers.
+- **Les photos perdent leurs métadonnées dans le navigateur.** Un JPEG, un PNG ou un WebP est redessiné sur un canevas avant d'être envoyé : ses EXIF (la position GPS d'une photo de téléphone, l'appareil, la date) et ses autres métadonnées ne quittent jamais la machine du visiteur, l'orientation demandée est appliquée, et une image de plus de 4096 px sur son plus grand côté est réduite. Les GIF et les vidéos partent tels quels : une vidéo de téléphone peut porter sa position.
+- **Leur affichage** : les images en vignettes qui s'agrandissent sur place au clic (Échap en réduit une sans fermer le panneau ni le tiroir ; le nom ouvre l'original dans un nouvel onglet), les vidéos en lecteurs, sous le message qu'elles accompagnent. Seules les URL `https` (ou `http` sur `localhost`) sont chargées.
+- Un fichier d'un type que le serveur ne prend pas, ou au-delà de sa limite, est refusé sur-le-champ avec la raison ; un envoi échoué se relance d'un clic sur sa vignette. Les lecteurs d'écran entendent chaque fichier commencer à partir, arriver et s'en aller. Le bouton Joindre disparaît quand un message porte ses 6 fichiers.
+- En [mode `store`](/fr/docs/adapters/localstorage), il n'y a nulle part où envoyer : pas de bouton Joindre.
+- Sans interface : `useSitepingInbox` renvoie `attachments` (ce qu'une réponse peut porter, ou `null`), `uploadAttachment(file, options)` et `addComment(id, body, clientId?, attachments?)`. Une source personnalisée s'y inscrit avec `uploadAttachment`.
+
+## Webhooks
+
+Les messages Slack et Discord disent ce que porte un feedback ou une réponse (`2 images, 1 video`), jamais les URL des fichiers : un service de chat les récupérerait et les garderait. Une réponse faite seulement de fichiers se lit `(attachments only)`. Les webhooks génériques reçoivent la liste `attachments`.
+
+## Ce que contient une pièce jointe
+
+| Champ | Type | Notes |
+|---|---|---|
+| `url` | `string` | Où le fichier est servi — une URL que le stockage de médias du serveur possède pour ce message |
+| `mimeType` | `string` | Un des types ci-dessus, vérifié sur les premiers octets du fichier |
+| `kind` | `"image" \| "video"` | Découle de `mimeType` (fixé par le serveur) |
+| `name` | `string` | Le nom du fichier, de 1 à 200 caractères, pour l'affichage |
+| `size` | `number` | Octets |
+
+Les feedbacks et les commentaires portent `attachments`, une liste dans l'ordre où les fichiers ont été joints : `[]` quand il n'y en a pas. Les stores la gardent dans une colonne JSON `attachments` sur les deux tables — lancez `npx @siteping/cli sync` (Prisma), ou migrez (Drizzle : `jsonb NOT NULL DEFAULT '[]'` sur PostgreSQL, `text NOT NULL DEFAULT '[]'` sur SQLite ; voir le [guide de mise à niveau](/fr/docs/upgrade#sitepingadapter-drizzle)).
+
+## API HTTP
+
+L'envoi est un `POST` sur le même endpoint dont le corps est le fichier lui-même, son type le `Content-Type`, avec le projet, le `clientId` du message auquel il est destiné et le nom du fichier dans la requête :
+
+```http
+POST /api/siteping?projectName=my-project&clientId=6f1c…&name=checkout.mp4
+Content-Type: video/mp4
+
+<les octets du fichier>
+```
+
+Il répond `201` avec la pièce jointe, que le message portant ce `clientId` envoie ensuite dans ses `attachments` :
+
+```json
+{ "url": "https://media.example.com/siteping-media-3f9c….mp4", "mimeType": "video/mp4", "kind": "video", "name": "checkout.mp4", "size": 7340032 }
+```
+
+| Statut | Quand |
+|---|---|
+| `400` | Pas de `projectName` ni de `clientId`, ou un fichier vide |
+| `413` | Au-delà de la limite de son genre — refusé sur son `Content-Length` avant la lecture du moindre octet |
+| `415` | Un type que le serveur ne prend pas, ou des octets qui ne sont pas ce que dit le type (une page HTML étiquetée `video/mp4`) |
+| `501` | Pas de stockage de médias |
+
+La politique d'accès est consultée avec `action: "uploadMedia"` et le projet. Sous la politique `apiKey`, l'envoi est un `POST`, public comme l'envoi de feedback.
+
+Un feedback ou un commentaire dont les `attachments` nomment un fichier qui n'a pas été envoyé pour son `clientId` est refusé avec `400`. Une réponse avec des pièces jointes peut avoir un `body` vide.
+
+Les serveurs qui prennent des pièces jointes parlent le [protocole](/fr/docs/versioning) 2.
+
+## Limites
+
+- Les fichiers ne sont pas transcodés, et les vidéos gardent leurs métadonnées.
+- Les brouillons restés ouverts plus longtemps que le `olderThanMs` du nettoyage y perdent leurs fichiers.

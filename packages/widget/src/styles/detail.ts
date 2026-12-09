@@ -438,10 +438,29 @@ export const DETAIL_CSS = /* css */ `
 
   .sp-attachment-link {
     display: block;
+    width: 100%;
+    padding: 0;
+    border: none;
     border-radius: 10px;
     overflow: hidden;
     background: var(--sp-row);
     box-shadow: 0 0 0 0.5px var(--sp-separator);
+    cursor: zoom-in;
+  }
+
+  /* Enlarged in place: the whole row, the whole image. */
+  .sp-attachment[data-expanded] {
+    grid-column: 1 / -1;
+  }
+
+  .sp-attachment[data-expanded] .sp-attachment-link {
+    cursor: zoom-out;
+  }
+
+  .sp-attachment[data-expanded] .sp-attachment-image {
+    aspect-ratio: auto;
+    max-height: 70vh;
+    object-fit: contain;
   }
 
   .sp-attachment-link:focus-visible {
@@ -468,8 +487,13 @@ export const DETAIL_CSS = /* css */ `
     overflow: hidden;
     font-size: 11px;
     color: var(--sp-text-secondary);
+    text-decoration: none;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .sp-attachment-name:hover {
+    text-decoration: underline;
   }
 
   /* The reply box's tray sits between the field and its buttons. */

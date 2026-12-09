@@ -48,6 +48,8 @@ export interface WidgetClient {
 export interface UploadAttachmentOptions {
   /** The file's attachment type — sent as its `Content-Type`. */
   mimeType: AttachmentMimeType;
+  /** The `clientId` of the message that will carry the file. */
+  clientId: string;
   /** Upload progress, 0 to 1. */
   onProgress?: ((fraction: number) => void) | undefined;
   /** Aborts the upload (the visitor removed the file). */
@@ -624,7 +626,11 @@ export class ApiClient implements WidgetClient {
     return uploadFile(
       withSearchParams(
         this.endpoint,
-        new URLSearchParams({ projectName: this.projectName, name: file.name.slice(0, 200) || "attachment" }),
+        new URLSearchParams({
+          projectName: this.projectName,
+          clientId: options.clientId,
+          name: file.name.slice(0, 200) || "attachment",
+        }),
       ),
       headers,
       file,

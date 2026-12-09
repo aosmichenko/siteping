@@ -360,6 +360,24 @@ function slackFrom(authorName: string, authorEmail: string): string {
   return `*From:* ${slackField(authorName, SLACK_FROM_HALF)}${email}`;
 }
 
+/**
+ * What a message carries besides its text, for a chat line — `2 images, 1
+ * video` — or `null` without attachments. Counts only: a chat service would
+ * fetch (and keep) a file whose URL it is sent.
+ */
+function attachmentSummary(attachments: ReadonlyArray<{ kind: string }> | undefined): string | null {
+  const images = attachments?.filter((attachment) => attachment.kind === "image").length ?? 0;
+  const videos = attachments?.filter((attachment) => attachment.kind === "video").length ?? 0;
+  const parts = [
+    ...(images ? [`${images} ${images === 1 ? "image" : "images"}`] : []),
+    ...(videos ? [`${videos} ${videos === 1 ? "video" : "videos"}`] : []),
+  ];
+  return parts.length > 0 ? parts.join(", ") : null;
+}
+
+/** A reply's text for a chat preview — a reply may be attachments alone, and chat services refuse empty text. */
+const REPLY_WITHOUT_TEXT = "(attachments only)";
+
 /** How a status change reads in a chat headline. */
 const STATUS_VERBS: Readonly<Record<FeedbackStatus, string>> = {
   open: "reopened",
@@ -378,8 +396,23 @@ function buildSlackPayload(feedback: FeedbackRecord): SlackWebhookPayload {
       `*Type:* ${feedback.type}`,
       slackUrl(feedback.url),
       `*From:* ${slackField(feedback.authorName, SLACK_FROM_HALF)} (${slackField(feedback.authorEmail, SLACK_FROM_HALF)})`,
+      ...slackAttachments(feedback.attachments),
     ],
   );
+}
+
+/** `*Attachments:* 2 images, 1 video` for a Slack context, or nothing. */
+function slackAttachments(attachments: ReadonlyArray<{ kind: string }> | undefined): string[] {
+  const summary = attachmentSummary(attachments);
+  return summary ? [`*Attachments:* ${summary}`] : [];
+}
+
+/** The Discord field of a message's attachments, or nothing. */
+function discordAttachments(
+  attachments: ReadonlyArray<{ kind: string }> | undefined,
+): Array<{ name: string; value: string; inline: boolean }> {
+  const summary = attachmentSummary(attachments);
+  return summary ? [{ name: "Attachments", value: summary, inline: true }] : [];
 }
 
 /** Slack message for `feedback.status_changed`. */
@@ -415,11 +448,12 @@ function buildSlackDeletionPayload(target: SitepingDeletionTarget): SlackWebhook
 function buildSlackCommentPayload(comment: SitepingCreatedComment): SlackWebhookPayload {
   return slackMessage(
     `New ${comment.authorRole} reply from ${comment.authorName}`,
-    escapeSlackText(truncate(comment.body)),
+    escapeSlackText(truncate(comment.body || REPLY_WITHOUT_TEXT)),
     [
       slackProject(comment.projectName),
       `*Feedback:* ${slackField(comment.feedbackId, SLACK_TEXT_MAX - 12)}`,
       slackFrom(comment.authorName, comment.authorEmail),
+      ...slackAttachments(comment.attachments),
     ],
   );
 }
@@ -529,6 +563,7 @@ function buildDiscordPayload(feedback: FeedbackRecord): DiscordWebhookPayload {
             inline: true,
           },
           { name: "Viewport", value: escapeDiscordText(feedback.viewport, DISCORD_FIELD_VALUE_MAX), inline: true },
+          ...discordAttachments(feedback.attachments),
         ],
         timestamp: new Date(feedback.createdAt).toISOString(),
       },
@@ -601,11 +636,12 @@ function buildDiscordCommentPayload(comment: SitepingCreatedComment): DiscordWeb
     `${contentLead}${escapeDiscordText(comment.authorName, DISCORD_CONTENT_MAX - contentLead.length - 2)}**`,
     {
       title: `${titleLead}${escapeDiscordText(comment.projectName, DISCORD_TITLE_MAX - titleLead.length)}`,
-      description: escapeDiscordText(comment.body, 300),
+      description: escapeDiscordText(comment.body || REPLY_WITHOUT_TEXT, 300),
       color: COMMENT_DISCORD_COLOR,
       fields: [
         { name: "Feedback", value: escapeDiscordText(comment.feedbackId, DISCORD_FIELD_VALUE_MAX), inline: true },
         { name: "Author", value: author, inline: true },
+        ...discordAttachments(comment.attachments),
       ],
       timestamp: new Date(comment.createdAt).toISOString(),
     },

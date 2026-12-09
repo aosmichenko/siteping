@@ -34,6 +34,19 @@ export interface ScreenshotObjectStore {
    * URL (filesystem, database, memory), served through `createScreenshotServeHandler`.
    */
   get?(key: string): Promise<Omit<ScreenshotObject, "key"> | null>;
+  /**
+   * List the stored objects whose key starts with `prefix`, with when each
+   * was stored. Required only by `sweepUnattachedMedia`, which removes
+   * uploads no message ever claimed.
+   */
+  list?(prefix: string): AsyncIterable<StoredObjectInfo>;
+}
+
+/** An object as `ScreenshotObjectStore.list` reports it. */
+export interface StoredObjectInfo {
+  key: string;
+  /** When the object was stored. */
+  storedAt: Date;
 }
 
 /**

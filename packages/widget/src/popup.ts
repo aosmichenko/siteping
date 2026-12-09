@@ -104,6 +104,8 @@ export class Popup {
   /** The Attach button and the picked files, mounted once its module loaded. */
   private tray: AttachmentTray | null = null;
   private unbindTrayDrop: (() => void) | null = null;
+  /** The `clientId` of the feedback this session sends — its files are uploaded for it. */
+  private sessionClientId = "";
 
   /**
    * True from `show()` until its promise settles — through typing, the
@@ -341,7 +343,9 @@ export class Popup {
       .then(({ createAttachmentTray }) => {
         // Superseded meanwhile, or torn down.
         if (this.attachmentSource !== source || !this.root.isConnected) return;
-        this.mountTray(createAttachmentTray({ source, t: this.t, colors: this.colors }));
+        this.mountTray(
+          createAttachmentTray({ source, t: this.t, colors: this.colors, clientId: () => this.sessionClientId }),
+        );
       })
       .catch(() => {
         // A chunk that fails to load leaves the form as it was: text only.
@@ -408,6 +412,9 @@ export class Popup {
    * disabled. On success the popup closes; on rejection it restores so the
    * user can retry without re-entering the form.
    *
+   * `clientId` is the feedback's, minted once per session: the files the
+   * visitor attaches are uploaded for it, and only it may carry them.
+   *
    * `insets` reserves viewport bands the popup must not cover (the
    * annotation toolbar), so its actions never land behind them.
    */
@@ -415,9 +422,11 @@ export class Popup {
     rectBounds: DOMRect,
     onSubmit?: PopupSubmitHandler,
     insets: ViewportInsets = NO_VIEWPORT_INSETS,
+    clientId = "",
   ): Promise<PopupResult | null> {
     return new Promise((resolve) => {
       this.cancelPendingTransition();
+      this.sessionClientId = clientId;
       this.resolve = resolve;
       this.onSubmit = onSubmit ?? null;
       this.selectedType = null;

@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { eq, like } from "drizzle-orm";
 import type { LibSQLDatabase } from "drizzle-orm/libsql";
 import { customType, integer, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import {
@@ -73,6 +73,13 @@ export function createLibSQLScreenshotObjectStore(
           .where(eq(table.key, key))
           .limit(1);
         return row;
+      },
+      // `_` is a LIKE wildcard: the store keeps only the keys that really start with `prefix`.
+      async listKeys(prefix) {
+        return db
+          .select({ key: table.key, createdAt: table.createdAt })
+          .from(table)
+          .where(like(table.key, `${prefix}%`));
       },
     },
   });

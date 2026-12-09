@@ -84,6 +84,9 @@ export const ru: Translations = {
   "attachments.tooLarge": "{name} слишком большой (макс. {size}).",
   "attachments.tooMany": "Не больше {count} файлов в сообщении.",
   "attachments.open": "Открыть {name}",
+  "attachments.added": "{name} прикреплён",
+  "attachments.removed": "{name} удалён",
+  "attachments.enlarge": "Увеличить {name}",
 
   // Keyboard hints
   "hints.navigate": "навигация",

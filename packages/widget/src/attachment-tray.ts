@@ -16,6 +16,7 @@ import {
   attachmentTypeOfFile,
   formatByteSize,
   type MediaAttachment,
+  reencodeImage,
 } from "@siteping/core";
 import { el, focusRing, parseSvg, setText } from "./dom-utils.js";
 import { type TFunction, tWithParams } from "./i18n/index.js";
@@ -27,7 +28,13 @@ export interface AttachmentSource {
   capabilities: AttachmentCapabilities;
   upload(
     file: File,
-    options: { mimeType: AttachmentMimeType; onProgress?: (fraction: number) => void; signal?: AbortSignal },
+    options: {
+      mimeType: AttachmentMimeType;
+      /** The `clientId` of the message the file is for: the server admits the file on that message only. */
+      clientId: string;
+      onProgress?: (fraction: number) => void;
+      signal?: AbortSignal;
+    },
   ): Promise<MediaAttachment>;
 }
 
@@ -80,25 +87,36 @@ export function createAttachmentTray({
   t,
   colors,
   locale,
+  clientId,
 }: {
   source: AttachmentSource;
   t: TFunction;
   colors: ThemeColors;
   locale?: string | undefined;
+  /** The `clientId` of the message the picked files are for — read at each upload. */
+  clientId: () => string;
 }): AttachmentTray {
   const { capabilities } = source;
   const items: TrayItem[] = [];
   const listeners: Array<() => void> = [];
   let disabled = false;
 
-  const element = el("div", { style: "display:none;margin-top:8px;" });
+  // Never `display: none`: it holds the live region, which must stay in the
+  // accessibility tree to announce the last file's removal.
+  const element = el("div", { style: "position:relative;margin-top:0;" });
   const tiles = el("div", { role: "list", style: "display:flex;flex-wrap:wrap;gap:6px;" });
   // Announced when a file is refused or fails: the tiles carry the detail.
   const message = el("div", {
     role: "alert",
     style: `font-size:12px;line-height:1.35;color:${colors.surface.danger};margin-top:6px;min-height:0;`,
   });
-  element.append(tiles, message);
+  // Announced politely: a file starting to upload, attached, removed.
+  const status = el("div", {
+    role: "status",
+    style:
+      "position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;",
+  });
+  element.append(tiles, message, status);
 
   const input = document.createElement("input");
   input.type = "file";
@@ -139,9 +157,14 @@ export function createAttachmentTray({
   focusRing(button, colors.accent);
 
   const changed = (): void => {
-    element.style.display = items.length > 0 || message.textContent ? "block" : "none";
+    const shown = items.length > 0 || !!message.textContent;
+    element.style.marginTop = shown ? "8px" : "0";
+    tiles.style.display = items.length > 0 ? "flex" : "none";
+    // A message carries so many files: past it, nothing more to pick.
+    button.style.display = items.length >= capabilities.maxPerMessage ? "none" : "inline-flex";
     for (const listener of listeners) listener();
   };
+  const announce = (text: string): void => setText(status, text);
 
   const say = (text: string): void => {
     setText(message, text);
@@ -171,7 +194,8 @@ export function createAttachmentTray({
     labelItem(item);
   };
 
-  const removeItem = (item: TrayItem): void => {
+  const removeItem = (item: TrayItem, announced = true): void => {
+    if (announced) announce(tWithParams(t, "attachments.removed", { name: item.name }));
     item.controller.abort();
     if (item.previewUrl) URL.revokeObjectURL(item.previewUrl);
     item.tile.remove();
@@ -252,19 +276,26 @@ export function createAttachmentTray({
     paint(item);
     changed();
     const { signal } = item.controller;
-    source
-      .upload(item.file, {
-        mimeType,
-        signal,
-        onProgress: (fraction) => {
-          item.bar.style.width = `${Math.round(Math.min(1, fraction) * 100)}%`;
-        },
-      })
+    announce(`${item.name} — ${t("attachments.uploading")}`);
+    // A still image is redrawn first: its EXIF (a phone photo's GPS position)
+    // and other metadata never leave the browser.
+    reencodeImage(item.file, mimeType)
+      .then((clean) =>
+        source.upload(clean ? new File([clean.blob], item.file.name, { type: clean.mimeType }) : item.file, {
+          mimeType: clean?.mimeType ?? mimeType,
+          clientId: clientId(),
+          signal,
+          onProgress: (fraction) => {
+            item.bar.style.width = `${Math.round(Math.min(1, fraction) * 100)}%`;
+          },
+        }),
+      )
       .then((attachment) => {
         if (signal.aborted) return;
         item.attachment = attachment;
         item.state = "done";
         paint(item);
+        announce(tWithParams(t, "attachments.added", { name: item.name }));
         changed();
       })
       .catch(() => {
@@ -361,7 +392,7 @@ export function createAttachmentTray({
       for (const item of items) item.remove.style.display = next ? "none" : "flex";
     },
     clear() {
-      for (const item of [...items]) removeItem(item);
+      for (const item of [...items]) removeItem(item, false);
       setText(message, "");
       changed();
     },

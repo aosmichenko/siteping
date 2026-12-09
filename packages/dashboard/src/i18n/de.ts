@@ -84,6 +84,9 @@ export const de: Translations = {
   "attachments.tooLarge": "{name} ist zu groß (max. {size}).",
   "attachments.tooMany": "Höchstens {count} Dateien pro Nachricht.",
   "attachments.open": "{name} öffnen",
+  "attachments.added": "{name} angehängt",
+  "attachments.removed": "{name} entfernt",
+  "attachments.enlarge": "{name} vergrößern",
 
   // Keyboard hints
   "hints.navigate": "navigieren",

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  createMediaStorage,
   createScreenshotServeHandler,
   createScreenshotStorage,
   ObjectStoreRequestError,
@@ -41,6 +42,37 @@ export interface BackendUnderTest {
  * database engines (database-backends.test.ts).
  */
 export function describeBackendContract(backend: BackendUnderTest): void {
+  describe(`ScreenshotObjectStore.list — ${backend.name}`, () => {
+    it("lists the keys under a prefix with when each was stored, across pages (when implemented)", async () => {
+      const { objectStore } = await backend.open();
+      if (!objectStore.list) return;
+      const media = createMediaStorage(objectStore, { logger: silentLogger() });
+      const screenshots = createScreenshotStorage(objectStore, { logger: silentLogger() });
+      const before = Date.now() - 1000;
+      const uploaded = await Promise.all(
+        [1, 2, 3].map(
+          async (n) =>
+            objectStore.keyFromUrl(
+              (await media.upload(JPEG_BYTES.slice(), { mimeType: "image/jpeg", projectName: "p", clientId: `c-${n}` }))
+                .url,
+            ) as string,
+        ),
+      );
+      await screenshots.upload(JPEG_DATA_URL, UPLOAD_CONTEXT);
+
+      const listed = [];
+      for await (const object of objectStore.list("siteping-media-")) listed.push(object);
+      expect(listed.map((object) => object.key).sort()).toEqual([...uploaded].sort());
+      for (const object of listed) {
+        expect(object.storedAt.getTime()).toBeGreaterThanOrEqual(before);
+        expect(object.storedAt.getTime()).toBeLessThanOrEqual(Date.now() + 1000);
+      }
+      const nothing = [];
+      for await (const object of objectStore.list("siteping-none-")) nothing.push(object);
+      expect(nothing).toEqual([]);
+    });
+  });
+
   describe(`createScreenshotStorage — ${backend.name}`, () => {
     it("stores the decoded image under a random key and returns a URL it can delete", async () => {
       const { objectStore, storedBytes } = await backend.open();

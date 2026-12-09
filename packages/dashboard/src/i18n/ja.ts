@@ -88,6 +88,9 @@ export const ja: Translations = {
   "attachments.tooLarge": "{name} は大きすぎます（最大 {size}）。",
   "attachments.tooMany": "1 件のメッセージに添付できるのは {count} 個までです。",
   "attachments.open": "{name} を開く",
+  "attachments.added": "{name} を添付しました",
+  "attachments.removed": "{name} を削除しました",
+  "attachments.enlarge": "{name} を拡大",
 
   // Footer hint bar
   "hints.navigate": "移動",

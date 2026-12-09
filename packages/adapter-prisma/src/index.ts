@@ -1,4 +1,6 @@
 import {
+  type AttachmentScope,
+  attachmentUrlsIn,
   type CommentCreateInput,
   type CommentCreateOutcome,
   type CommentRecord,
@@ -261,6 +263,30 @@ function detectActiveProvider(prisma: unknown): string | null {
   }
 }
 
+/** The generated client's own view of its models — Prisma 5 and later keep it on the client. */
+interface PrismaDataModelProbe {
+  _runtimeDataModel?: { models?: Record<string, { fields?: ReadonlyArray<{ name?: unknown }> } | undefined> };
+}
+
+/**
+ * Whether the generated client has the `attachments` column on both SitePing
+ * models — `npx @siteping/cli sync` adds it. Read from the client's runtime
+ * data model (not a public API, hence the `attachments` override); `false`
+ * when it cannot tell.
+ */
+function detectAttachmentColumns(prisma: unknown): boolean {
+  try {
+    const models = (prisma as PrismaDataModelProbe | null | undefined)?._runtimeDataModel?.models;
+    const has = (model: string) => models?.[model]?.fields?.some((field) => field?.name === "attachments") === true;
+    return has("SitepingFeedback") && has("SitepingComment");
+  } catch {
+    return false;
+  }
+}
+
+/** Most feedback ids one `in` filter carries when listing a project's thread attachments. */
+const ATTACHMENT_LOOKUP_CHUNK = 1000;
+
 /**
  * Options accepted by `PrismaStore`.
  */
@@ -294,6 +320,14 @@ export interface PrismaStoreOptions {
    * logger that throws or rejects never fails the store.
    */
   logger?: SitepingWarnLogger | undefined;
+  /**
+   * Whether the schema has the `attachments` columns (`Json?` on
+   * `SitepingFeedback` and `SitepingComment`, added by `npx @siteping/cli
+   * sync`). Detected from the generated client when omitted; set it when the
+   * detection cannot see them. Without them the store keeps no attachments,
+   * and the server's `media` option refuses to start over it.
+   */
+  attachments?: boolean | undefined;
 }
 
 /** `where` filter shape passed to `findMany` / `count`. Each field maps to a typed Prisma filter. */
@@ -410,6 +444,13 @@ export class PrismaStore implements SitepingStore {
   declare readonly addCommentIfAbsent?: (feedbackId: string, data: CommentCreateInput) => Promise<CommentCreateOutcome>;
   /** Delete one comment from a feedback's thread — defined under the same condition as {@link addComment}. */
   declare readonly deleteComment?: (feedbackId: string, commentId: string) => Promise<void>;
+  /**
+   * The attachment URLs of a feedback, reply, project or of everything —
+   * defined only when the client has the comment model and the `attachments`
+   * columns (see `PrismaStoreOptions.attachments`), unless a subclass defines
+   * its own.
+   */
+  declare readonly attachmentUrls?: (scope: AttachmentScope) => Promise<string[]>;
 
   constructor(prisma: SitepingPrismaClient, options: PrismaStoreOptions = {}) {
     this.prisma = prisma;
@@ -425,6 +466,9 @@ export class PrismaStore implements SitepingStore {
       const addCommentIfAbsent = this.addCommentIfAbsent;
       if (addCommentIfAbsent) this.addComment ??= async (id, data) => (await addCommentIfAbsent(id, data)).comment;
       this.deleteComment ??= (feedbackId, commentId) => this.removeComment(comments, feedbackId, commentId);
+      if (options.attachments ?? detectAttachmentColumns(prisma)) {
+        this.attachmentUrls ??= (scope) => this.listAttachmentUrls(comments, scope);
+      }
     }
     if (typeof options.caseInsensitiveSearch === "boolean") {
       this.caseInsensitiveSearch = options.caseInsensitiveSearch;
@@ -744,6 +788,47 @@ export class PrismaStore implements SitepingStore {
     return row ? toCommentRecord(row) : null;
   }
 
+  /** The attachment URLs stored on what `scope` names — see `SitepingStore.attachmentUrls`. */
+  private async listAttachmentUrls(comments: PrismaModelDelegate, scope: AttachmentScope): Promise<string[]> {
+    const select = { attachments: true } as const;
+    const urlsOf = (rows: unknown[]) =>
+      rows.flatMap((row) => attachmentUrlsIn((row as { attachments?: unknown }).attachments));
+    const feedbacks = this.prisma.sitepingFeedback;
+    switch (scope.kind) {
+      case "comment":
+        return urlsOf(
+          await comments.findMany({
+            where: { id: toStorableText(scope.commentId), feedbackId: toStorableText(scope.feedbackId) },
+            select,
+          }),
+        );
+      case "feedback": {
+        const id = toStorableText(scope.id);
+        const [own, thread] = await Promise.all([
+          feedbacks.findMany({ where: { id }, select }),
+          comments.findMany({ where: { feedbackId: id }, select }),
+        ]);
+        return [...urlsOf(own), ...urlsOf(thread)];
+      }
+      case "project": {
+        const rows = (await feedbacks.findMany({
+          where: { projectName: toStorableText(scope.projectName) },
+          select: { id: true, attachments: true },
+        })) as Array<{ id: string; attachments?: unknown }>;
+        const urls = urlsOf(rows);
+        for (let start = 0; start < rows.length; start += ATTACHMENT_LOOKUP_CHUNK) {
+          const ids = rows.slice(start, start + ATTACHMENT_LOOKUP_CHUNK).map((row) => row.id);
+          urls.push(...urlsOf(await comments.findMany({ where: { feedbackId: { in: ids } }, select })));
+        }
+        return urls;
+      }
+      case "all": {
+        const [own, thread] = await Promise.all([feedbacks.findMany({ select }), comments.findMany({ select })]);
+        return [...urlsOf(own), ...urlsOf(thread)];
+      }
+    }
+  }
+
   /**
    * Delete one comment. Both ids go in one `deleteMany`, so a comment of
    * another thread and an unknown one are the same zero-row miss.
@@ -843,6 +928,11 @@ export interface PrismaHandlerPrismaSource {
    * auto-detection and per-provider semantics.
    */
   caseInsensitiveSearch?: boolean;
+  /**
+   * Override the detection of the `attachments` columns for the built-in
+   * `PrismaStore` — see `PrismaStoreOptions.attachments`.
+   */
+  attachments?: boolean;
   /** Pass either `prisma` or `store`, never both. */
   store?: never;
 }
@@ -857,6 +947,8 @@ export interface PrismaHandlerStoreSource {
   screenshotStorage?: never;
   /** `prisma` only: a custom store owns its search semantics. */
   caseInsensitiveSearch?: never;
+  /** `prisma` only: a custom store says itself whether it keeps attachments (`attachmentUrls`). */
+  attachments?: never;
 }
 
 /**
@@ -935,6 +1027,7 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>({
   store: providedStore,
   screenshotStorage,
   caseInsensitiveSearch,
+  attachments,
   describeError,
   ...serverOptions
 }: HandlerOptions | PrismaAccessHandlerOptions<Principal>): SitepingHandler {
@@ -954,6 +1047,7 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>({
     new PrismaStore(prisma as NonNullable<typeof prisma>, {
       screenshotStorage,
       ...(typeof caseInsensitiveSearch === "boolean" ? { caseInsensitiveSearch } : {}),
+      ...(typeof attachments === "boolean" ? { attachments } : {}),
       // The handler's logger reports the store's warnings too, when it takes them (console, winston…).
       ...(takesWarnings(serverOptions.logger) ? { logger: serverOptions.logger } : {}),
     });

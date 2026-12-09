@@ -102,7 +102,7 @@ export function createFeedbackOperation<Principal>({
       return pipeline.error(scope, 400, ERROR_MESSAGES.tooManyAnnotations);
     }
     // Only files this handler stored: a feedback cannot point viewers elsewhere.
-    const attachments = checkAttachments(media, payload.value.attachments);
+    const attachments = await checkAttachments(media, payload.value.attachments, payload.value.clientId);
     if (!attachments.ok) return pipeline.error(scope, 400, attachments.error);
 
     let input: FeedbackCreateInput;

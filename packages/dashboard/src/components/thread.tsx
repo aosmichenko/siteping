@@ -74,7 +74,14 @@ export function Thread({
   // is another reply, with an id of its own.
   const sentRef = useRef<{ body: string; files: string; clientId: string } | null>(null);
   const capabilities = canComment ? attachments : null;
-  const picker = useAttachmentPicker(capabilities, onUpload);
+  // The reply the picked files are uploaded for, minted with the first one:
+  // it is sent under that clientId, edited or not.
+  const filesClientIdRef = useRef<string | null>(null);
+  const filesClientId = useCallback(() => {
+    filesClientIdRef.current ??= newClientId();
+    return filesClientIdRef.current;
+  }, []);
+  const picker = useAttachmentPicker(capabilities, onUpload, filesClientId);
   const comments = record.comments ?? [];
   if (!canComment && comments.length === 0) return null;
 
@@ -110,9 +117,13 @@ export function Thread({
     const files = picker.attachments();
     // Text, files or both — never while a file is still uploading.
     if (busy || picker.busy || (!body && files.length === 0)) return;
-    // Other files make another reply, as edited text does.
+    // Files go under the clientId they were uploaded for (when a lost answer
+    // had stored that reply, the stored one comes back). Text alone: an
+    // edited draft is another reply.
     const filesKey = files.map((file) => file.url).join("\n");
-    if (sentRef.current?.body !== body || sentRef.current.files !== filesKey) {
+    if (files.length > 0 && filesClientIdRef.current) {
+      sentRef.current = { body, files: filesKey, clientId: filesClientIdRef.current };
+    } else if (sentRef.current?.body !== body || sentRef.current.files !== filesKey) {
       sentRef.current = { body, files: filesKey, clientId: newClientId() };
     }
     const { clientId } = sentRef.current;
@@ -120,6 +131,7 @@ export function Thread({
     setDraft("");
     picker.clear();
     sentRef.current = null;
+    filesClientIdRef.current = null;
     inputRef.current?.focus();
   };
 
@@ -219,6 +231,11 @@ export function Thread({
             {...(capabilities ? fileDropHandlers(picker, !busy) : {})}
           />
           {capabilities ? <AttachmentTiles picker={picker} disabled={busy} /> : null}
+          {capabilities ? (
+            <p className="spd-sr-only" role="status">
+              {picker.status}
+            </p>
+          ) : null}
           <div className="spd-thread-actions">
             {capabilities ? <AttachButton picker={picker} capabilities={capabilities} disabled={busy} /> : null}
             <button

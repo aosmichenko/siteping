@@ -36,6 +36,11 @@ export interface ThreadDraft {
   sending?: boolean | undefined;
   /** The files picked for the reply, and their uploads — kept across renders like the text. */
   tray?: AttachmentTray | undefined;
+  /**
+   * The clientId the reply's files were uploaded for, minted with the first
+   * one: the reply carrying them must be sent under it, edited or not.
+   */
+  filesClientId?: string | undefined;
   /** The render on screen, which a reply that lands goes to — whichever render sent it. */
   view?: ThreadView | undefined;
 }
@@ -154,8 +159,18 @@ export function buildThread(
   send.className = "sp-btn-primary";
   setText(send, t("popup.submit"));
   // The reply's files: one tray per feedback, moved into each render.
-  if (attachments && colors && !draft.tray)
-    draft.tray = createAttachmentTray({ source: attachments, t, colors, locale });
+  if (attachments && colors && !draft.tray) {
+    draft.tray = createAttachmentTray({
+      source: attachments,
+      t,
+      colors,
+      locale,
+      clientId: () => {
+        draft.filesClientId ??= newClientId();
+        return draft.filesClientId;
+      },
+    });
+  }
   const tray = attachments && colors ? draft.tray : undefined;
   const trayHost = el("div", { class: "sp-thread-tray" });
   const actions = el("div", { style: "display:flex;align-items:center;gap:8px;" });
@@ -179,9 +194,13 @@ export function buildThread(
     const files = tray?.attachments() ?? [];
     // Text, files or both; never while a file is still uploading.
     if (draft.sending || tray?.busy() || (!body && files.length === 0)) return;
-    // Another set of files is another reply, as edited text is.
+    // Files were uploaded for one reply: it goes under their clientId, even
+    // with edited text (when a lost answer had stored it, the stored reply
+    // comes back). Text alone: an edited draft is another reply.
     const filesKey = files.map((file) => file.url).join("\n");
-    if (draft.sent?.body !== body || draft.sent.files !== filesKey) {
+    if (files.length > 0 && draft.filesClientId) {
+      draft.sent = { body, files: filesKey, clientId: draft.filesClientId };
+    } else if (draft.sent?.body !== body || draft.sent.files !== filesKey) {
       draft.sent = { body, files: filesKey, clientId: newClientId() };
     }
     const { clientId } = draft.sent;
@@ -208,6 +227,7 @@ export function buildThread(
       view.add(comment);
       view.input.value = draft.text = "";
       draft.sent = undefined;
+      draft.filesClientId = undefined;
       tray?.clear();
     }
   };

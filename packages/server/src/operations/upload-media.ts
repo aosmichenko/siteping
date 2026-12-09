@@ -13,7 +13,7 @@ interface UploadMediaDependencies<Principal> {
 function readUploadQuery(request: Request): Record<string, string> {
   const searchParams = new URL(request.url).searchParams;
   const query: Record<string, string> = {};
-  for (const key of ["projectName", "name"] as const) {
+  for (const key of ["projectName", "clientId", "name"] as const) {
     const value = searchParams.get(key);
     if (value !== null) query[key] = value;
   }
@@ -37,7 +37,7 @@ export function uploadMediaOperation<Principal>({ media, pipeline }: UploadMedia
     }
     const query = pipeline.validate(scope, mediaUploadQuerySchema, readUploadQuery(request));
     if (!query.ok) return query.response;
-    const { projectName, name } = query.value;
+    const { projectName, clientId, name } = query.value;
 
     try {
       const refusal = await pipeline.authorize(scope, { action: "uploadMedia", projectName });
@@ -50,7 +50,7 @@ export function uploadMediaOperation<Principal>({ media, pipeline }: UploadMedia
         return pipeline.error(scope, 415, ERROR_MESSAGES.attachmentSignatureMismatch);
       }
 
-      const { url } = await media.storage.upload(bytes, { mimeType, projectName });
+      const { url } = await media.storage.upload(bytes, { mimeType, projectName, clientId });
       const attachment: MediaAttachment = {
         url,
         mimeType,

@@ -9,7 +9,10 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
   type MediaAttachment,
   type MediaStorage,
+  SCREENSHOT_DELETE_CONCURRENCY,
   SitepingConfigError,
+  type SitepingStore,
+  settleWithConcurrencyLimit,
 } from "@siteping/core";
 import { ERROR_MESSAGES } from "./constants.js";
 import type { SitepingMediaOptions } from "./options.js";
@@ -34,13 +37,24 @@ function assertByteLimit(name: string, value: number): void {
 /**
  * The handler's media settings, or `null` without `media`.
  *
- * @throws SitepingConfigError without a storage implementing `upload` and
- * `owns`, with a byte limit that is not a positive integer, or with a
- * `mimeTypes` entry that is not an attachment type (an SVG would be
- * script-capable when opened directly).
+ * @throws SitepingConfigError over a store that keeps no attachments (no
+ * `attachmentUrls`: a Prisma schema not synced, a custom store), without a
+ * storage implementing `upload` and `owns`, with a byte limit that is not a
+ * positive integer, or with a `mimeTypes` entry that is not an attachment
+ * type (an SVG would be script-capable when opened directly).
  */
-export function resolveMedia(media: SitepingMediaOptions | undefined): ResolvedMedia | null {
+export function resolveMedia(media: SitepingMediaOptions | undefined, store: SitepingStore): ResolvedMedia | null {
   if (!media) return null;
+  // Uploads over a store that cannot keep them would end as files no message
+  // holds (and the message's write failing): refuse to start instead.
+  if (typeof store.attachmentUrls !== "function") {
+    throw new SitepingConfigError(
+      "CONFIG_MEDIA_INVALID",
+      "[siteping] createSitepingHandler: `media` needs a store that keeps attachments (one implementing " +
+        "`attachmentUrls`). With Prisma, run `npx @siteping/cli sync` and regenerate the client; with Drizzle, " +
+        "migrate the `attachments` columns.",
+    );
+  }
   const { storage, mimeTypes = ATTACHMENT_MIME_TYPES } = media;
   if (typeof storage?.upload !== "function" || typeof storage.owns !== "function") {
     throw new SitepingConfigError(
@@ -85,23 +99,29 @@ export type AttachmentCheck = { ok: true; value: MediaAttachment[] } | { ok: fal
 
 /**
  * The attachments a message may be stored with: each one uploaded through
- * this handler's storage (its URL owned by it), of an accepted type. `kind`
- * is stamped from `mimeType`, whatever the client sent.
+ * this handler's storage for this very message (its URL owned by the storage
+ * for `clientId`), of an accepted type, none twice. `kind` is stamped from
+ * `mimeType`, whatever the client sent.
  */
-export function checkAttachments(
+export async function checkAttachments(
   media: ResolvedMedia | null,
   attachments: ReadonlyArray<MediaAttachment> | undefined,
-): AttachmentCheck {
+  clientId: string,
+): Promise<AttachmentCheck> {
   if (!attachments || attachments.length === 0) return { ok: true, value: [] };
   if (!media) return { ok: false, error: ERROR_MESSAGES.mediaUnsupported };
   const checked: MediaAttachment[] = [];
+  const seen = new Set<string>();
   for (const attachment of attachments) {
     if (!media.mimeTypes.includes(attachment.mimeType)) {
       return { ok: false, error: ERROR_MESSAGES.attachmentTypeUnsupported };
     }
+    // One file listed twice would be deleted once and shown twice.
+    if (seen.has(attachment.url)) continue;
+    seen.add(attachment.url);
     let owned = false;
     try {
-      owned = media.storage.owns(attachment.url);
+      owned = (await media.storage.owns(attachment.url, clientId)) === true;
     } catch {
       owned = false;
     }
@@ -115,4 +135,24 @@ export function checkAttachments(
     });
   }
   return { ok: true, value: checked };
+}
+
+/**
+ * Remove `urls` from the media storage — the files of a feedback, reply or
+ * project just deleted. Best-effort, a few at a time: a failure is logged
+ * with its URL, never surfaced (the record is gone; an orphaned file is
+ * preferred over a failed request).
+ */
+export async function removeMediaFiles(
+  media: ResolvedMedia | null,
+  urls: readonly string[],
+  onFailure: (url: string, error: unknown) => void,
+): Promise<void> {
+  const remove = media?.storage.delete?.bind(media.storage);
+  if (!remove || urls.length === 0) return;
+  const unique = [...new Set(urls)];
+  const results = await settleWithConcurrencyLimit(unique, SCREENSHOT_DELETE_CONCURRENCY, (url) => remove(url));
+  results.forEach((result, index) => {
+    if (result.status === "rejected") onFailure(unique[index] as string, result.reason);
+  });
 }

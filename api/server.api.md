@@ -201,8 +201,9 @@ export interface MediaAttachment {
 
 export interface MediaStorage {
     delete?(url: string): Promise<void>;
-    owns(url: string): boolean;
+    owns(url: string, clientId: string): Promise<boolean> | boolean;
     upload(bytes: Uint8Array<ArrayBuffer>, context: {
+        clientId: string;
         mimeType: AttachmentMimeType;
         projectName: string;
     }): Promise<{
@@ -335,6 +336,7 @@ export interface SitepingRequestContext<Principal> {
 export interface SitepingStore {
     addComment?(feedbackId: string, data: CommentCreateInput): Promise<CommentRecord>;
     addCommentIfAbsent?(feedbackId: string, data: CommentCreateInput): Promise<CommentCreateOutcome>;
+    attachmentUrls?(scope: AttachmentScope): Promise<string[]>;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
     createFeedbackIfAbsent?(data: FeedbackCreateInput): Promise<FeedbackCreateOutcome>;
     deleteAllFeedbacks(projectName: string): Promise<void>;
@@ -464,6 +466,20 @@ interface AnnotationRecord {
     xpath: string;
     yPct: number;
 }
+
+type AttachmentScope = {
+    commentId: string;
+    feedbackId: string;
+    kind: "comment";
+} | {
+    id: string;
+    kind: "feedback";
+} | {
+    kind: "all";
+} | {
+    kind: "project";
+    projectName: string;
+};
 
 const CLOSED_FEEDBACK_STATUSES: readonly [
     "resolved",

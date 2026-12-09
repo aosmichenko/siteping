@@ -2,6 +2,7 @@ export type {
   AttachmentCapabilities,
   AttachmentKind,
   AttachmentMimeType,
+  AttachmentScope,
   MediaAttachment,
   MediaStorage,
 } from "./attachments.js";
@@ -14,6 +15,7 @@ export {
   ATTACHMENT_VIDEO_TYPES,
   attachmentKindOf,
   attachmentTypeOfFile,
+  attachmentUrlsIn,
   DEFAULT_MAX_IMAGE_ATTACHMENT_BYTES,
   DEFAULT_MAX_VIDEO_ATTACHMENT_BYTES,
   formatByteSize,
@@ -49,6 +51,7 @@ export type { I18n, LocaleLoaders, TranslateFunction } from "./i18n.js";
 export { canonicalizeLocale, createI18n, interpolate, intlLocale, tWithParams } from "./i18n.js";
 export type { SitepingLogger, SitepingWarnLogger } from "./logger.js";
 export { warnSafely } from "./logger.js";
+export { REENCODED_IMAGE_MAX_SIDE, reencodeImage } from "./reencode-image.js";
 export type {
   FieldDef,
   IndexDef,

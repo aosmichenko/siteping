@@ -6,6 +6,7 @@ import {
   formatByteSize,
   isSafeAttachmentUrl,
   type MediaAttachment,
+  reencodeImage,
 } from "@siteping/core";
 import type { ClipboardEvent, DragEvent, ReactElement } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,9 +15,10 @@ import type { InboxUploadOptions } from "../types.js";
 import { useInboxUi } from "./context.js";
 
 /**
- * A message's attachments: images as thumbnails that open full size in a new
- * tab, videos as players. URLs a store holds are checked first: only https
- * (or a dev machine's http) loads.
+ * A message's attachments: images as thumbnails that enlarge in place on a
+ * click (Esc shrinks one back without closing the drawer; the name opens the
+ * original in a new tab), videos as players. URLs a store holds are checked
+ * first: only https (or a dev machine's http) loads.
  */
 export function AttachmentGallery({
   attachments,
@@ -24,12 +26,18 @@ export function AttachmentGallery({
   attachments?: readonly MediaAttachment[] | undefined;
 }): ReactElement | null {
   const { t } = useInboxUi();
+  const [zoomed, setZoomed] = useState<string | null>(null);
   const shown = (attachments ?? []).filter((attachment) => isSafeAttachmentUrl(attachment.url));
   if (shown.length === 0) return null;
   return (
     <ul className="spd-attachments" aria-label={t("attachments.label")}>
       {shown.map((attachment) => (
-        <li key={attachment.url} className="spd-attachment" data-kind={attachment.kind}>
+        <li
+          key={attachment.url}
+          className="spd-attachment"
+          data-kind={attachment.kind}
+          data-expanded={zoomed === attachment.url ? "" : undefined}
+        >
           {attachment.kind === "video" ? (
             // biome-ignore lint/a11y/useMediaCaption: feedback recordings come without captions
             <video
@@ -41,25 +49,40 @@ export function AttachmentGallery({
               aria-label={attachment.name}
             />
           ) : (
-            <a
+            <button
+              type="button"
               className="spd-attachment-link"
-              href={attachment.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label={tWithParams(t, "attachments.open", { name: attachment.name })}
+              aria-expanded={zoomed === attachment.url}
+              aria-label={tWithParams(t, "attachments.enlarge", { name: attachment.name })}
+              onClick={() => setZoomed(zoomed === attachment.url ? null : attachment.url)}
+              onKeyDown={(event) => {
+                // Esc shrinks the image without bubbling up to close the drawer.
+                if (event.key === "Escape" && zoomed === attachment.url) {
+                  event.stopPropagation();
+                  event.preventDefault();
+                  setZoomed(null);
+                }
+              }}
             >
               <img
                 className="spd-attachment-image"
                 src={attachment.url}
-                alt={attachment.name}
+                alt=""
                 loading="lazy"
                 referrerPolicy="no-referrer"
               />
-            </a>
+            </button>
           )}
-          <span className="spd-attachment-name" title={attachment.name}>
+          <a
+            className="spd-attachment-name"
+            href={attachment.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={attachment.name}
+            aria-label={tWithParams(t, "attachments.open", { name: attachment.name })}
+          >
             {attachment.name}
-          </span>
+          </a>
         </li>
       ))}
     </ul>
@@ -82,6 +105,8 @@ export interface AttachmentPicker {
   files: readonly PickedFile[];
   /** Refusals and failures, for the composer's alert. */
   message: string;
+  /** Progress news — a file uploading, attached, removed — for the composer's status. */
+  status: string;
   /** Whether an upload is still running: Send waits for it. */
   busy: boolean;
   add(files: Iterable<File>): void;
@@ -94,14 +119,20 @@ export interface AttachmentPicker {
 
 let fileKeys = 0;
 
-/** The picked files of one composer, uploading each as soon as it is picked. */
+/**
+ * The picked files of one composer, uploading each as soon as it is picked,
+ * for the reply `clientId()` names.
+ */
 export function useAttachmentPicker(
   capabilities: AttachmentCapabilities | null,
   upload: (file: File, options: InboxUploadOptions) => Promise<MediaAttachment>,
+  clientId: () => string,
 ): AttachmentPicker {
   const { t, locale } = useInboxUi();
   const [files, setFiles] = useState<PickedFile[]>([]);
   const [message, setMessage] = useState("");
+  /** Announced politely: a file uploading, attached, removed. */
+  const [status, setStatus] = useState("");
   const filesRef = useRef(files);
   filesRef.current = files;
 
@@ -113,13 +144,21 @@ export function useAttachmentPicker(
     (picked: PickedFile) => {
       const controller = new AbortController();
       patch(picked.key, { state: "uploading", progress: 0, controller });
-      upload(picked.file, {
-        mimeType: picked.mimeType,
-        signal: controller.signal,
-        onProgress: (progress) => patch(picked.key, { progress }),
-      })
+      setStatus(`${picked.file.name} — ${t("attachments.uploading")}`);
+      // A still image is redrawn first: its EXIF (GPS position…) never leaves the browser.
+      reencodeImage(picked.file, picked.mimeType)
+        .then((clean) =>
+          upload(clean ? new File([clean.blob], picked.file.name, { type: clean.mimeType }) : picked.file, {
+            mimeType: clean?.mimeType ?? picked.mimeType,
+            clientId: clientId(),
+            signal: controller.signal,
+            onProgress: (progress) => patch(picked.key, { progress }),
+          }),
+        )
         .then((attachment) => {
-          if (!controller.signal.aborted) patch(picked.key, { state: "done", progress: 1, attachment });
+          if (controller.signal.aborted) return;
+          patch(picked.key, { state: "done", progress: 1, attachment });
+          setStatus(tWithParams(t, "attachments.added", { name: picked.file.name }));
         })
         .catch(() => {
           if (controller.signal.aborted) return;
@@ -127,7 +166,7 @@ export function useAttachmentPicker(
           setMessage(tWithParams(t, "attachments.uploadFailed", { name: picked.file.name }));
         });
     },
-    [patch, t, upload],
+    [patch, t, upload, clientId],
   );
 
   const add = useCallback(
@@ -187,11 +226,14 @@ export function useAttachmentPicker(
   const remove = useCallback(
     (key: number) => {
       const picked = filesRef.current.find((file) => file.key === key);
-      if (picked) drop(picked);
+      if (picked) {
+        drop(picked);
+        setStatus(tWithParams(t, "attachments.removed", { name: picked.file.name }));
+      }
       setFiles((current) => current.filter((file) => file.key !== key));
       setMessage("");
     },
-    [drop],
+    [drop, t],
   );
 
   const retry = useCallback(
@@ -219,6 +261,7 @@ export function useAttachmentPicker(
   return {
     files,
     message,
+    status,
     busy: files.some((file) => file.state === "uploading"),
     add,
     remove,
@@ -261,9 +304,11 @@ export function AttachButton({
   picker: AttachmentPicker;
   capabilities: AttachmentCapabilities;
   disabled: boolean;
-}): ReactElement {
+}): ReactElement | null {
   const { t } = useInboxUi();
   const inputRef = useRef<HTMLInputElement | null>(null);
+  // A message carries so many files: past it, nothing more to pick.
+  if (picker.files.length >= capabilities.maxPerMessage) return null;
   return (
     <>
       <button

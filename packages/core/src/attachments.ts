@@ -70,19 +70,54 @@ export interface MediaStorage {
    * calls it with bytes already checked: an allowed type, matching the
    * file's signature, within the size limits. Every call must return a URL
    * no other call returns (key it by a fresh random value).
+   *
+   * `clientId` is the `clientId` of the message that will carry the file —
+   * a feedback or a reply. The storage binds the URL to it, so that
+   * {@link MediaStorage.owns} admits the file on that message only: each
+   * stored file then belongs to exactly one record, which deleting it may
+   * delete the file with.
    */
   upload(
     bytes: Uint8Array<ArrayBuffer>,
-    context: { mimeType: AttachmentMimeType; projectName: string },
+    context: { mimeType: AttachmentMimeType; projectName: string; clientId: string },
   ): Promise<{ url: string }>;
   /**
-   * Whether `url` is one this storage returned. The handler only stores
-   * attachments whose URL this storage owns, so a message cannot point
-   * viewers at an arbitrary host.
+   * Whether `url` is one this storage returned for the message `clientId`.
+   * The handler only stores attachments its storage owns for the message
+   * carrying them: a message can neither point viewers at an arbitrary host
+   * nor reuse a file another message holds.
    */
-  owns(url: string): boolean;
-  /** Optional — remove a stored file. Callers ignore its failures. */
+  owns(url: string, clientId: string): boolean | Promise<boolean>;
+  /**
+   * Optional — remove a stored file: the handler calls it for the files of a
+   * deleted feedback, reply or project. Failures are logged, never surfaced.
+   */
   delete?(url: string): Promise<void>;
+}
+
+/**
+ * What `SitepingStore.attachmentUrls` lists the attachment URLs of: one
+ * feedback (its own and its thread's), one reply, a whole project, or every
+ * stored message (to find files no message references).
+ */
+export type AttachmentScope =
+  | { kind: "feedback"; id: string }
+  | { kind: "comment"; feedbackId: string; commentId: string }
+  | { kind: "project"; projectName: string }
+  | { kind: "all" };
+
+/**
+ * The attachment URLs a stored `attachments` value holds, whatever it is: a
+ * list of attachments as the stores write it, or anything a database
+ * returns for a corrupt or legacy row (ignored).
+ */
+export function attachmentUrlsIn(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) =>
+    typeof item === "object" && item !== null && typeof (item as { url?: unknown }).url === "string"
+      ? [(item as { url: string }).url]
+      : [],
+  );
 }
 
 /**

@@ -12,34 +12,36 @@ export default [
   {
     name: "ESM first load (index.js + static chunks)",
     path: firstLoad(dir, "dist/index.js"),
-    // 51.5 → 53.7 kB with attachments: the upload wiring and the shared chunks the lazy tray splits off.
-    limit: "55 KB",
+    // 51.5 → 54.2 kB with attachments: the upload wiring and the shared chunks the lazy tray splits off.
+    limit: "55.5 KB",
     gzip: true,
   },
   {
     name: "React entry first load (react.js + static imports)",
     path: firstLoad(dir, "dist/react.js"),
-    limit: "55.5 KB",
+    // 52.1 → 54.8 kB with attachments, as the ESM entry.
+    limit: "56 KB",
     gzip: true,
   },
   {
     name: "Panel, on first open (lazy)",
     path: lazyLoad(dir, "dist/index.js", /^panel-/),
-    // 20.9 → 24.5 kB: the reply box's attachment tray and the gallery.
-    limit: "25.5 KB",
+    // 20.9 → 24.8 kB: the reply box's attachment tray, the gallery and its enlarge-in-place.
+    limit: "26 KB",
     gzip: true,
   },
   {
     name: "Locale dictionaries, all eight summed (lazy)",
     path: lazyLoad(dir, "dist/index.js", /^(de|es|fr|it|ja|ko|pt|ru)-/),
-    // 17.0 → 18.8 kB: 11 attachment strings per locale.
+    // 17.0 → 19.0 kB: 14 attachment strings per locale.
     limit: "20 KB",
     gzip: true,
   },
   {
     name: "IIFE script bundle (index.global.js)",
     path: "dist/index.global.js",
-    limit: "152.5 KB",
+    // 145.8 → 152.3 kB with attachments (the tray, the gallery, the image re-encoder).
+    limit: "153.5 KB",
     gzip: true,
   },
 ];

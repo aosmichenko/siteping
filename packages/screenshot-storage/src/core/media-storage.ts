@@ -1,6 +1,6 @@
 import { ATTACHMENT_MIME_TYPES, type MediaStorage } from "@siteping/core";
-import { DEFAULT_MEDIA_KEY_PREFIX } from "../constants/screenshots.js";
-import { assertKeyableContentTypes, assertKeyPrefix, generateKey, isGeneratedKey } from "./generated-key.js";
+import { DEFAULT_MEDIA_KEY_PREFIX, KEY_EXTENSION_PATTERN, KEY_RANDOM_BYTES } from "../constants/screenshots.js";
+import { assertKeyableContentTypes, assertKeyPrefix, keyExtensionFor } from "./generated-key.js";
 import { safeWarn } from "./logger.js";
 import { isScreenshotUploadRejectedError, type ScreenshotObjectStore } from "./object-store.js";
 import {
@@ -26,6 +26,34 @@ export interface MediaStorageOptions {
   onUncertainUpload?: UncertainUploadHook | undefined;
 }
 
+/** Hex characters of a media key's binding to its message, then of its random part. */
+const BINDING_HEX_LENGTH = 32;
+const RANDOM_HEX_LENGTH = KEY_RANDOM_BYTES * 2;
+const MEDIA_KEY_SUFFIX_PATTERN = new RegExp(
+  `^[a-f0-9]{${BINDING_HEX_LENGTH + RANDOM_HEX_LENGTH}}\\.${KEY_EXTENSION_PATTERN.source.slice(1, -1)}$`,
+);
+
+const hex = (bytes: Uint8Array): string => Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+
+/**
+ * The binding of a media key to the message `clientId`: the first 128 bits of
+ * its SHA-256. One-way, so a URL reveals nothing of the clientId (a browser's
+ * dedup secret), and a message whose clientId differs cannot claim the file.
+ */
+async function bindingOf(clientId: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientId));
+  return hex(new Uint8Array(digest)).slice(0, BINDING_HEX_LENGTH);
+}
+
+/**
+ * Whether `key` has the shape `createMediaStorage` generates under
+ * `keyPrefix`: `<keyPrefix><binding><random>.<ext>` — the namespace its
+ * storage deletes from and `createMediaServeHandler` serves.
+ */
+export function isGeneratedMediaKey(key: string, keyPrefix: string): boolean {
+  return key.startsWith(keyPrefix) && MEDIA_KEY_SUFFIX_PATTERN.test(key.slice(keyPrefix.length));
+}
+
 const defaultLogger: ScreenshotStorageLogger = {
   warn(message, context) {
     console.warn(message, context);
@@ -39,10 +67,13 @@ const defaultLogger: ScreenshotStorageLogger = {
  * Cloudflare Images, which stores no video.)
  *
  * - The handler validates each file (allowed type, signature, size) before
- *   `upload` runs; this storage stores the bytes under a fresh random key
- *   `<keyPrefix><hex>.<ext>`, so each URL belongs to one upload.
- * - `owns` recognizes only URLs of this backend under this prefix: a message
- *   can never carry a link to another host or another namespace.
+ *   `upload` runs; this storage stores the bytes under a fresh key
+ *   `<keyPrefix><binding><random>.<ext>`: the binding is a hash of the
+ *   `clientId` of the message the file is for, the rest 128 random bits.
+ * - `owns(url, clientId)` admits only URLs of this backend, under this
+ *   prefix, bound to that message: a message can carry neither a link to
+ *   another host nor a file uploaded for another message — so each stored
+ *   file belongs to one record, and deleting it may delete the file.
  * - `delete` removes only keys it generated.
  *
  * Mind the backend's request timeout for videos: an S3 upload of 100 MB takes
@@ -77,12 +108,13 @@ export function createMediaStorage(
     } catch {
       return null;
     }
-    return key !== null && isGeneratedKey(key, keyPrefix) ? key : null;
+    return key !== null && isGeneratedMediaKey(key, keyPrefix) ? key : null;
   };
 
   return {
-    async upload(bytes, { mimeType }) {
-      const key = generateKey(keyPrefix, mimeType);
+    async upload(bytes, { mimeType, clientId }) {
+      const random = hex(crypto.getRandomValues(new Uint8Array(KEY_RANDOM_BYTES)));
+      const key = `${keyPrefix}${await bindingOf(clientId)}${random}.${keyExtensionFor(mimeType)}`;
       const url = objectStore.urlFor(key);
       try {
         await objectStore.put({ key, bytes, contentType: mimeType });
@@ -94,8 +126,10 @@ export function createMediaStorage(
       return { url };
     },
 
-    owns(url) {
-      return keyOf(url) !== null;
+    async owns(url, clientId) {
+      const key = keyOf(url);
+      if (key === null) return false;
+      return key.slice(keyPrefix.length, keyPrefix.length + BINDING_HEX_LENGTH) === (await bindingOf(clientId));
     },
 
     async delete(url) {

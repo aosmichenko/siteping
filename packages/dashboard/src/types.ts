@@ -93,6 +93,8 @@ export interface InboxSource {
 export interface InboxUploadOptions {
   /** The file's attachment type, sent as its `Content-Type`. */
   mimeType: AttachmentMimeType;
+  /** The `clientId` of the reply that will carry the file: the server admits it on that reply only. */
+  clientId: string;
   /** Upload progress, 0 to 1 — when the transport reports it. */
   onProgress?: ((fraction: number) => void) | undefined;
   /** Aborts the upload. */

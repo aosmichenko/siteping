@@ -1,4 +1,4 @@
-import type { AttachmentCapabilities, MediaAttachment } from "./attachments.js";
+import type { AttachmentCapabilities, AttachmentScope, MediaAttachment } from "./attachments.js";
 import { type AssertEqual, type DeepReadonly, hasOwn, type Prettify, type Serialized } from "./type-utils.js";
 
 // ---------------------------------------------------------------------------
@@ -1234,6 +1234,16 @@ export interface SitepingStore {
    * persisted.
    */
   deleteComment?(feedbackId: string, commentId: string): Promise<void>;
+  /**
+   * Optional — the attachment URLs stored on what `scope` names: a feedback
+   * and every reply of its thread, one reply, a project, or everything. A
+   * store that implements it persists `attachments` on feedbacks and
+   * comments: `@siteping/server` takes uploads (its `media` option) only
+   * over such a store, lists the files of a feedback, reply or project
+   * before deleting it, and `sweepUnattachedMedia` lists every referenced
+   * file. Returns `[]` (not an error) when nothing matches; duplicates may occur.
+   */
+  attachmentUrls?(scope: AttachmentScope): Promise<string[]>;
 }
 
 /** Payload sent from the widget to the server when submitting feedback. */

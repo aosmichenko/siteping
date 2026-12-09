@@ -6,7 +6,8 @@ import {
   DOWNLOAD_ONLY_CONTENT_TYPE,
   SERVED_MEDIA_CONTENT_SECURITY_POLICY,
 } from "../constants/screenshots.js";
-import { assertKeyPrefix, isGeneratedKey } from "./generated-key.js";
+import { assertKeyPrefix } from "./generated-key.js";
+import { isGeneratedMediaKey } from "./media-storage.js";
 import type { ScreenshotObjectStore } from "./object-store.js";
 import { assertHeaderValue } from "./option-checks.js";
 import { safeDecodeURIComponent } from "./safe-decode-uri-component.js";
@@ -102,7 +103,7 @@ export function createMediaServeHandler(
 
   const serve = async (request: Request, withBody: boolean): Promise<Response> => {
     const key = safeDecodeURIComponent(new URL(request.url).pathname.split("/").pop() ?? "");
-    if (key === null || !isGeneratedKey(key, keyPrefix)) return new Response(null, { status: 404 });
+    if (key === null || !isGeneratedMediaKey(key, keyPrefix)) return new Response(null, { status: 404 });
     if (authorize && !(await authorize(request, { key }))) return new Response(null, { status: 403 });
     const etag = `"${key}"`;
     const cacheHeaders = { "Cache-Control": responseCacheControl, ETag: etag, "Accept-Ranges": "bytes" };

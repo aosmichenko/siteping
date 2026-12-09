@@ -201,6 +201,7 @@ export type SitepingSkipReason = "mobile" | "production" | "ssr";
 export interface SitepingStore {
     addComment?(feedbackId: string, data: CommentCreateInput): Promise<CommentRecord>;
     addCommentIfAbsent?(feedbackId: string, data: CommentCreateInput): Promise<CommentCreateOutcome>;
+    attachmentUrls?(scope: AttachmentScope): Promise<string[]>;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
     createFeedbackIfAbsent?(data: FeedbackCreateInput): Promise<FeedbackCreateOutcome>;
     deleteAllFeedbacks(projectName: string): Promise<void>;
@@ -367,8 +368,11 @@ export interface Translations {
     "attachments.addAria": string;
     "attachments.label": string;
     "attachments.open": string;
+    "attachments.enlarge": string;
     "comments.title": string;
+    "attachments.added": string;
     "attachments.uploadFailed": string;
+    "attachments.removed": string;
     "comments.team": string;
     "detail.closedAt": string;
     "attachments.tooMany": string;
@@ -453,6 +457,20 @@ interface AnnotationRecord {
 type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
+
+type AttachmentScope = {
+    commentId: string;
+    feedbackId: string;
+    kind: "comment";
+} | {
+    id: string;
+    kind: "feedback";
+} | {
+    kind: "all";
+} | {
+    kind: "project";
+    projectName: string;
+};
 
 const BUILTIN_LOCALES: readonly [
     "en",

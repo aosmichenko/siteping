@@ -1,4 +1,5 @@
 import {
+  type AttachmentScope,
   type CommentCreateInput,
   type CommentCreateOutcome,
   type CommentRecord,
@@ -106,6 +107,11 @@ export class MemoryStore implements SitepingStore {
 
   deleteComment(feedbackId: string, commentId: string): Promise<void> {
     return this.engine.deleteComment(feedbackId, commentId);
+  }
+
+  /** The attachment URLs of a feedback (its own and its thread's), a reply, a project or every record. */
+  attachmentUrls(scope: AttachmentScope): Promise<string[]> {
+    return this.engine.attachmentUrls(scope);
   }
 
   /** Remove all data from this store instance. */

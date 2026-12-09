@@ -14,6 +14,7 @@
  * plus its storage specifics.
  */
 
+import { type AttachmentScope, attachmentUrlsIn } from "./attachments.js";
 import { applyFeedbackFilters } from "./filters.js";
 import type {
   AnnotationCreateInput,
@@ -171,7 +172,7 @@ export interface CollectionStoreBackend {
 /**
  * A `SitepingStore` with the optional `verifyProjectOwnership` guaranteed —
  * what `createCollectionStore` returns, which also guarantees
- * `createFeedbackIfAbsent`.
+ * `createFeedbackIfAbsent` and `attachmentUrls`.
  */
 export type CollectionStore = SitepingStore & Required<Pick<SitepingStore, "verifyProjectOwnership">>;
 
@@ -231,13 +232,18 @@ export type CollectionStore = SitepingStore & Required<Pick<SitepingStore, "veri
 export function createCollectionStore(
   backend: CollectionStoreBackend & { comments: true },
 ): CollectionStore &
-  Required<Pick<SitepingStore, "createFeedbackIfAbsent" | "addComment" | "addCommentIfAbsent" | "deleteComment">>;
+  Required<
+    Pick<
+      SitepingStore,
+      "createFeedbackIfAbsent" | "attachmentUrls" | "addComment" | "addCommentIfAbsent" | "deleteComment"
+    >
+  >;
 export function createCollectionStore(
   backend: CollectionStoreBackend,
-): CollectionStore & Required<Pick<SitepingStore, "createFeedbackIfAbsent">>;
+): CollectionStore & Required<Pick<SitepingStore, "createFeedbackIfAbsent" | "attachmentUrls">>;
 export function createCollectionStore(
   backend: CollectionStoreBackend,
-): CollectionStore & Required<Pick<SitepingStore, "createFeedbackIfAbsent">> {
+): CollectionStore & Required<Pick<SitepingStore, "createFeedbackIfAbsent" | "attachmentUrls">> {
   // Every mutation is a load → modify → persist cycle over the WHOLE
   // snapshot, so two interleaved mutations would start from the same
   // snapshot and the last persist would silently drop the other's change
@@ -287,7 +293,7 @@ export function createCollectionStore(
       return { feedback: record, created: true };
     });
 
-  const store: CollectionStore & Required<Pick<SitepingStore, "createFeedbackIfAbsent">> = {
+  const store: CollectionStore & Required<Pick<SitepingStore, "createFeedbackIfAbsent" | "attachmentUrls">> = {
     createFeedbackIfAbsent,
 
     async createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord> {
@@ -334,6 +340,29 @@ export function createCollectionStore(
     async verifyProjectOwnership(id: string, projectName: string): Promise<boolean> {
       const fb = (await backend.load()).find((f) => f.id === id);
       return fb !== undefined && fb.projectName === projectName;
+    },
+
+    // Records keep their attachments whole, like every other field.
+    async attachmentUrls(scope: AttachmentScope): Promise<string[]> {
+      const feedbacks = await backend.load();
+      const urlsOf = (records: ReadonlyArray<{ attachments?: unknown }>) =>
+        records.flatMap((record) => attachmentUrlsIn(record.attachments));
+      switch (scope.kind) {
+        case "all":
+          return feedbacks.flatMap((f) => [...urlsOf([f]), ...urlsOf(f.comments ?? [])]);
+        case "project":
+          return feedbacks
+            .filter((f) => f.projectName === scope.projectName)
+            .flatMap((f) => [...urlsOf([f]), ...urlsOf(f.comments ?? [])]);
+        case "feedback": {
+          const feedback = feedbacks.find((f) => f.id === scope.id);
+          return feedback ? [...urlsOf([feedback]), ...urlsOf(feedback.comments ?? [])] : [];
+        }
+        case "comment": {
+          const thread = feedbacks.find((f) => f.id === scope.feedbackId)?.comments ?? [];
+          return urlsOf(thread.filter((c) => c.id === scope.commentId));
+        }
+      }
     },
   };
   if (!backend.comments) return store;

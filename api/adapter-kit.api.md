@@ -388,6 +388,7 @@ export interface SitepingCapabilities {
 export interface SitepingStore {
     addComment?(feedbackId: string, data: CommentCreateInput): Promise<CommentRecord>;
     addCommentIfAbsent?(feedbackId: string, data: CommentCreateInput): Promise<CommentCreateOutcome>;
+    attachmentUrls?(scope: AttachmentScope): Promise<string[]>;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
     createFeedbackIfAbsent?(data: FeedbackCreateInput): Promise<FeedbackCreateOutcome>;
     deleteAllFeedbacks(projectName: string): Promise<void>;
@@ -448,9 +449,9 @@ export function clampPagination(query: Pick<FeedbackQuery, "limit" | "page">): P
 
 export function createCollectionStore(backend: CollectionStoreBackend & {
     comments: true;
-}): CollectionStore & Required<Pick<SitepingStore, "addComment" | "addCommentIfAbsent" | "createFeedbackIfAbsent" | "deleteComment">>;
+}): CollectionStore & Required<Pick<SitepingStore, "addComment" | "addCommentIfAbsent" | "attachmentUrls" | "createFeedbackIfAbsent" | "deleteComment">>;
 
-export function createCollectionStore(backend: CollectionStoreBackend): CollectionStore & Required<Pick<SitepingStore, "createFeedbackIfAbsent">>;
+export function createCollectionStore(backend: CollectionStoreBackend): CollectionStore & Required<Pick<SitepingStore, "attachmentUrls" | "createFeedbackIfAbsent">>;
 
 export function flattenAnnotation(ann: AnnotationPayload): AnnotationCreateInput;
 
@@ -503,6 +504,20 @@ interface AttachmentCapabilities {
 type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
+
+type AttachmentScope = {
+    commentId: string;
+    feedbackId: string;
+    kind: "comment";
+} | {
+    id: string;
+    kind: "feedback";
+} | {
+    kind: "all";
+} | {
+    kind: "project";
+    projectName: string;
+};
 
 type CodedError<C extends string = string> = {
     code: C;

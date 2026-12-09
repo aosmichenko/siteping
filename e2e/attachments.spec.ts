@@ -13,6 +13,9 @@ const ORIGIN = "http://localhost:3998";
 const API = `${ORIGIN}/api/siteping`;
 const fixture = (name: string) => fileURLToPath(new URL(`./fixtures/media/${name}`, import.meta.url));
 const PNG = fixture("shot.png");
+/** A JPEG whose EXIF carries a recognizable stand-in for a phone's GPS position. */
+const PHOTO_WITH_EXIF = fixture("photo-with-exif.jpg");
+const EXIF_MARKER = "SITEPING-GPS-48.8584N-2.2945E";
 
 function projectFor(testInfo: TestInfo): string {
   return `attach-${testInfo.project.name}-${testInfo.testId}-${testInfo.repeatEachIndex}-${testInfo.retry}`;
@@ -207,5 +210,66 @@ test.describe("Attachments", () => {
       ["", ["video"]],
       ["Like this?", ["image"]],
     ]);
+  });
+
+  test("a photo's EXIF never leaves the browser, and deleting the feedback deletes its files", async ({
+    page,
+    request,
+  }, testInfo) => {
+    const project = projectFor(testInfo);
+    await openWidgetPage(page, project);
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="annotate"]');
+    await page.waitForFunction(() => !!document.querySelector("div[style*='crosshair']"));
+    const box = await page.locator("#target-element").boundingBox();
+    if (!box) throw new Error("#target-element has no box");
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 210, box.y + 50, { steps: 5 });
+    await page.mouse.up();
+    await page.fill("textarea", "Photo from my phone");
+    const uploaded = page.waitForResponse(
+      (r) => r.url().startsWith(API) && r.request().headers()["content-type"]?.startsWith("image/") === true,
+    );
+    await page.locator('input[type="file"]').setInputFiles(PHOTO_WITH_EXIF);
+    expect((await uploaded).status()).toBe(201);
+    const posted = page.waitForResponse(
+      (r) =>
+        r.url() === API &&
+        r.request().method() === "POST" &&
+        r.request().postData()?.includes('"annotations"') === true,
+    );
+    await page.getByRole("button", { name: "Send", exact: true }).click();
+    const created = (await (await posted).json()) as FeedbackResponse;
+    const [photo] = created.attachments ?? [];
+    if (!photo) throw new Error("no attachment stored");
+
+    // What the server stored: a JPEG still, without the EXIF block.
+    const stored = await request.get(photo.url);
+    expect(stored.status()).toBe(200);
+    const bytes = await stored.body();
+    expect([...bytes.subarray(0, 3)]).toEqual([0xff, 0xd8, 0xff]);
+    expect(bytes.includes(Buffer.from(EXIF_MARKER))).toBe(false);
+    // The fixture itself does carry it.
+    expect((await import("node:fs")).readFileSync(PHOTO_WITH_EXIF).includes(Buffer.from(EXIF_MARKER))).toBe(true);
+
+    // The inbox enlarges the photo in place; Escape shrinks it without closing the drawer.
+    await page.goto(`${ORIGIN}/inbox?${new URLSearchParams({ project })}`);
+    await page.locator(".spd-list").waitFor();
+    await page.locator(".spd-list").focus();
+    await page.keyboard.press("j");
+    await page.keyboard.press("Enter");
+    const drawer = page.getByRole("region", { name: /Feedback details/ });
+    const enlarge = drawer.getByRole("button", { name: `Enlarge ${photo.name}` });
+    await enlarge.click();
+    await expect(enlarge).toHaveAttribute("aria-expanded", "true");
+    await enlarge.press("Escape");
+    await expect(enlarge).toHaveAttribute("aria-expanded", "false");
+    await expect(drawer).toBeVisible();
+
+    // Deleting the feedback deletes its file from storage.
+    const deleted = await request.delete(API, { data: { projectName: project, id: created.id } });
+    expect(deleted.status()).toBe(200);
+    expect((await request.get(photo.url)).status()).toBe(404);
   });
 });

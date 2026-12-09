@@ -1,5 +1,6 @@
 import { isStoreNotFound, type SitepingStore } from "@siteping/core";
 import { ERROR_MESSAGES } from "../constants.js";
+import { type ResolvedMedia, removeMediaFiles } from "../media.js";
 import type { Notify } from "../notify.js";
 import type { SitepingDeletionTarget, SitepingLifecycleHooks } from "../options.js";
 import type { Pipeline, Scope } from "../pipeline.js";
@@ -9,6 +10,7 @@ interface DeleteFeedbackDependencies<Principal> {
   store: SitepingStore;
   pipeline: Pipeline<Principal>;
   notify: Notify<Principal>;
+  media: ResolvedMedia | null;
   onDeleting: SitepingLifecycleHooks<Principal>["onDeleting"];
   onDeleted: SitepingLifecycleHooks<Principal>["onDeleted"];
 }
@@ -18,6 +20,7 @@ export function deleteFeedbackOperation<Principal>({
   store,
   pipeline,
   notify,
+  media,
   onDeleting,
   onDeleted,
 }: DeleteFeedbackDependencies<Principal>) {
@@ -56,8 +59,20 @@ export function deleteFeedbackOperation<Principal>({
         }
       }
 
+      // The files go with their messages: listed now, removed once the rows are gone.
+      const files =
+        media && store.attachmentUrls
+          ? await store.attachmentUrls(
+              target.kind === "project"
+                ? { kind: "project", projectName: target.projectName }
+                : { kind: "feedback", id: target.id },
+            )
+          : [];
       if (target.kind === "project") await store.deleteAllFeedbacks(target.projectName);
       else await store.deleteFeedback(target.id);
+      await removeMediaFiles(media, files, (url, error) =>
+        pipeline.logError(scope, "[siteping] Failed to delete an attachment", { error, url, target }),
+      );
       notify(scope, { event: "feedback.deleted", target });
       if (onDeleted) await pipeline.runHook(scope, "onDeleted", { target }, () => onDeleted(target, scope.context));
       return pipeline.json(scope, { deleted: true });

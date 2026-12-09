@@ -1,8 +1,8 @@
 /**
  * A message's attachments in the panel — the feedback's own under its text,
- * each reply's under its body: images as thumbnails that open full size in a
- * new tab, videos as players. Imported by the panel only (lazy chunk); its
- * CSS lives in `DETAIL_CSS`.
+ * each reply's under its body: images as thumbnails that enlarge in place on
+ * a click (their name opens the original in a new tab), videos as players.
+ * Imported by the panel only (lazy chunk); its CSS lives in `DETAIL_CSS`.
  */
 
 import { isSafeAttachmentUrl, type MediaAttachment } from "@siteping/core";
@@ -33,25 +33,45 @@ export function buildAttachmentGallery(
       video.setAttribute("referrerpolicy", "no-referrer");
       item.appendChild(video);
     } else {
-      const link = el("a", {
+      // Enlarges in place — the panel keeps its place — and Escape shrinks it
+      // back before it would close the detail view.
+      const zoom = el("button", {
+        type: "button",
         class: "sp-attachment-link",
-        href: attachment.url,
-        target: "_blank",
-        rel: "noopener noreferrer",
-        "aria-label": tWithParams(t, "attachments.open", { name: attachment.name }),
+        "aria-expanded": "false",
+        "aria-label": tWithParams(t, "attachments.enlarge", { name: attachment.name }),
       });
       const image = document.createElement("img");
       image.className = "sp-attachment-image";
       image.src = attachment.url;
-      image.alt = attachment.name;
+      image.alt = "";
       image.loading = "lazy";
       image.referrerPolicy = "no-referrer";
-      link.appendChild(image);
-      item.appendChild(link);
+      zoom.appendChild(image);
+      const toggle = (open: boolean): void => {
+        zoom.setAttribute("aria-expanded", String(open));
+        item.toggleAttribute("data-expanded", open);
+      };
+      zoom.addEventListener("click", () => toggle(zoom.getAttribute("aria-expanded") !== "true"));
+      zoom.addEventListener("keydown", (event) => {
+        if (event.key === "Escape" && zoom.getAttribute("aria-expanded") === "true") {
+          event.preventDefault();
+          event.stopPropagation();
+          toggle(false);
+        }
+      });
+      item.appendChild(zoom);
     }
-    const caption = el("span", { class: "sp-attachment-name" });
+    // The name opens the original in a new tab.
+    const caption = el("a", {
+      class: "sp-attachment-name",
+      href: attachment.url,
+      target: "_blank",
+      rel: "noopener noreferrer",
+      title: attachment.name,
+      "aria-label": tWithParams(t, "attachments.open", { name: attachment.name }),
+    });
     setText(caption, attachment.name);
-    caption.title = attachment.name;
     item.appendChild(caption);
     gallery.appendChild(item);
   }
