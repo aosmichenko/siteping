@@ -3,6 +3,7 @@ import { type AccessGate, createAccessGate, createApiKeyGate } from "./access.js
 import { DEFAULT_MAX_BODY_BYTES } from "./constants.js";
 import { preflightResponse } from "./cors.js";
 import { resolveMedia } from "./media.js";
+import { createMediaSweeper } from "./media-sweep.js";
 import { createNotifier } from "./notify.js";
 import { createCommentOperation } from "./operations/create-comment.js";
 import { createFeedbackOperation } from "./operations/create-feedback.js";
@@ -199,7 +200,8 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
       onCreated: hooks.onCreated?.bind(hooks),
     }),
   );
-  const uploadMedia = uploadMediaOperation({ store, media, pipeline });
+  const sweeper = createMediaSweeper({ media, store, logger, waitUntil });
+  const uploadMedia = uploadMediaOperation({ store, media, sweeper, pipeline });
 
   return {
     OPTIONS: (request: Request): Response => preflightResponse(request, allowedOrigins),
@@ -226,5 +228,6 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
         onDeleted: hooks.onDeleted?.bind(hooks),
       }),
     ),
+    sweepMedia: (options) => sweeper.run(options),
   };
 }

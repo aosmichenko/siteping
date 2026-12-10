@@ -52,6 +52,7 @@ Il répond aux plages d'octets (`206 Partial Content`) : Safari ne lit une `<vid
 | `maxImageBytes` | 10 Mio | Image la plus lourde |
 | `maxVideoBytes` | 100 Mio | Vidéo la plus lourde |
 | `uploadLimit` | 500 envois et 2 Gio par projet et par heure | Le [budget d'envoi](#budget-denvoi) ; `false` le désactive |
+| `sweep` | toutes les 6 heures, fichiers de plus de 24 heures | Le [nettoyage des envois orphelins](#les-envois-quaucun-message-ne-porte) ; `false` le désactive |
 
 Types : `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` et `video/quicktime` (enregistrements d'iPhone et de macOS). Le SVG n'est jamais accepté : ouvert directement, il exécute ses scripts avec l'origine qui le sert. Un message porte au plus 6 pièces jointes (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
@@ -66,15 +67,30 @@ Chaque envoi nomme le message auquel il est destiné (son `clientId`), et `creat
 
 ## Les envois qu'aucun message ne porte
 
-Un fichier est envoyé dès qu'il est choisi, avant son message : un visiteur qui ferme la page le laisse derrière lui, comme quiconque envoie un fichier sans publier. `sweepUnattachedMedia` les retire. Lancez-le à intervalle régulier :
+Un fichier est envoyé dès qu'il est choisi, avant son message : un visiteur qui ferme la page le laisse derrière lui, comme quiconque envoie un fichier sans publier. Le handler les retire de lui-même : après un envoi, quand son dernier nettoyage dans ce processus date de plus de **6 heures**, il en lance un en arrière-plan (via `waitUntil` si vous le passez). Un nettoyage liste chaque pièce jointe que le store référence, puis chaque fichier du stockage de médias, et retire les fichiers qu'aucun message ne référence, plus vieux que **24 heures** — un visiteur peut encore être en train d'écrire. Les fichiers sont comparés par clé, si bien qu'un `publicBaseUrl` modifié ne fait jamais passer un fichier joint pour orphelin. Il faut un stockage qui sache lister et supprimer ses fichiers : `createMediaStorage` sur les backends S3, système de fichiers, base de données ou mémoire.
 
 ```ts
-import { sweepUnattachedMedia } from "@siteping/screenshot-storage";
-
-const { removed } = await sweepUnattachedMedia({ objectStore: mediaObjects, store });
+media: {
+  storage,
+  sweep: { everyMs: 60 * 60 * 1000, olderThanMs: 12 * 60 * 60 * 1000 }, // ou `false`
+},
 ```
 
-Il liste chaque pièce jointe que le store référence, puis chaque objet média plus ancien que `olderThanMs` (24 heures par défaut : un visiteur peut encore être en train d'écrire), et retire ceux qu'aucun message ne porte. Les fichiers sont comparés par clé, si bien qu'un `publicBaseUrl` modifié ne fait jamais passer un fichier joint pour orphelin ; `dryRun: true` liste ce qu'il retirerait. L'object store doit savoir lister ses objets : les backends S3, système de fichiers, base de données et mémoire le font.
+Sur les plateformes serverless, un processus vit rarement 6 heures, et chaque nouveau nettoie à son premier envoi. Lancez-le plutôt depuis une tâche planifiée, et désactivez le nettoyage automatique avec `sweep: false` :
+
+```ts
+// app/api/cron/siteping-sweep/route.ts — appelée par Vercel Cron ("crons" de vercel.json), GitHub Actions, crontab…
+import { handler } from "@/lib/siteping"; // l'objet renvoyé par createSitepingHandler
+
+export async function GET(request: Request) {
+  if (request.headers.get("Authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+    return new Response(null, { status: 401 });
+  }
+  return Response.json(await handler.sweepMedia()); // { scanned, removed, failed }
+}
+```
+
+`handler.sweepMedia({ dryRun: true })` liste ce qu'il retirerait. Un nettoyage est sauté (`skipped: "not-migrated"`) tant que la base n'a pas les colonnes `attachments`, où chaque fichier passerait pour orphelin. Sans le handler sous la main, `sweepUnattachedMedia({ objectStore, store })` de `@siteping/screenshot-storage` fait de même sur un object store.
 
 ## Budget d'envoi
 

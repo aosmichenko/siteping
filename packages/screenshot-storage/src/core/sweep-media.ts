@@ -1,19 +1,22 @@
-import type { SitepingStore } from "@siteping/core";
+import {
+  DEFAULT_UNATTACHED_MEDIA_GRACE_MS,
+  type SitepingStore,
+  type SweepResult,
+  sweepUnattached,
+} from "@siteping/core";
 import { DEFAULT_MEDIA_KEY_PREFIX } from "../constants/screenshots.js";
 import { safeWarn } from "./logger.js";
 import { isGeneratedMediaKey } from "./media-storage.js";
 import type { ScreenshotObjectStore } from "./object-store.js";
-import { safeDecodeURIComponent } from "./safe-decode-uri-component.js";
 import type { ScreenshotStorageLogger } from "./uncertain-upload.js";
 
-/** Uploads younger than this are left alone by default: the message carrying them may still be on its way. */
-export const DEFAULT_UNATTACHED_MEDIA_GRACE_MS = 24 * 60 * 60 * 1000;
+export { DEFAULT_UNATTACHED_MEDIA_GRACE_MS };
 
 export interface SweepUnattachedMediaOptions {
   /** The object store given to `createMediaStorage` — it must implement `list`. */
   objectStore: ScreenshotObjectStore;
   /** The store the handler runs over — it must implement `attachmentUrls`. */
-  store: Pick<SitepingStore, "attachmentUrls">;
+  store: Pick<SitepingStore, "attachmentUrls" | "canKeepAttachments">;
   /** The `keyPrefix` given to `createMediaStorage`. Defaults to `siteping-media-`. */
   keyPrefix?: string | undefined;
   /**
@@ -30,25 +33,8 @@ export interface SweepUnattachedMediaOptions {
   logger?: ScreenshotStorageLogger | undefined;
 }
 
-/** What a sweep found and did. */
-export interface SweepUnattachedMediaResult {
-  /** Media objects listed under the prefix. */
-  scanned: number;
-  /** Keys removed (or, with `dryRun`, that would be). */
-  removed: string[];
-  /** Keys whose removal failed (logged). */
-  failed: string[];
-}
-
-/** The key of a stored attachment URL: its last path segment, whatever base it was stored under. */
-function keyOfUrl(url: string): string | null {
-  try {
-    const segment = new URL(url).pathname.split("/").pop() ?? "";
-    return safeDecodeURIComponent(segment);
-  } catch {
-    return null;
-  }
-}
+/** What a sweep found and did — keys of the media objects. */
+export type SweepUnattachedMediaResult = SweepResult<string>;
 
 /**
  * Remove the uploads no message holds — files uploaded for a feedback or a
@@ -84,32 +70,28 @@ export async function sweepUnattachedMedia({
   if (!store.attachmentUrls) {
     throw new Error("[siteping] sweepUnattachedMedia: the store keeps no attachments (no `attachmentUrls`)");
   }
-  if (!Number.isFinite(olderThanMs) || olderThanMs < 0) {
-    throw new Error(`[siteping] sweepUnattachedMedia: olderThanMs must be a non-negative number, got ${olderThanMs}`);
+  // A database without the columns references nothing: every file would look unattached.
+  if (store.canKeepAttachments && !(await store.canKeepAttachments())) {
+    throw new Error(
+      "[siteping] sweepUnattachedMedia: the database has no `attachments` columns yet — migrate it first",
+    );
   }
-  // Referenced keys first: a message stored after this read references a
+  // Referenced URLs first: a message stored after this read references a
   // file uploaded within the grace period, which the sweep leaves alone.
-  const referenced = new Set(
-    (await store.attachmentUrls({ kind: "all" })).flatMap((url) => {
-      const key = keyOfUrl(url);
-      return key ? [key] : [];
-    }),
-  );
-  const cutoff = now.getTime() - olderThanMs;
-  const result: SweepUnattachedMediaResult = { scanned: 0, removed: [], failed: [] };
-  for await (const { key, storedAt } of list(keyPrefix)) {
-    if (!isGeneratedMediaKey(key, keyPrefix)) continue;
-    result.scanned += 1;
-    if (storedAt.getTime() > cutoff || referenced.has(key)) continue;
-    if (dryRun) {
-      result.removed.push(key);
-      continue;
+  const referencedUrls = await store.attachmentUrls({ kind: "all" });
+  async function* files() {
+    for await (const { key, storedAt } of list?.(keyPrefix) ?? []) {
+      if (isGeneratedMediaKey(key, keyPrefix)) yield { file: key, key, storedAt };
     }
-    try {
-      await objectStore.remove(key);
-      result.removed.push(key);
-    } catch (error) {
-      result.failed.push(key);
+  }
+  return sweepUnattached({
+    files: files(),
+    referencedUrls,
+    olderThanMs,
+    now,
+    dryRun,
+    remove: (key) => objectStore.remove(key),
+    onFailure: (key, error) =>
       safeWarn(
         logger,
         `[siteping] sweepUnattachedMedia: could not remove an unattached upload from ${objectStore.name}`,
@@ -117,8 +99,6 @@ export async function sweepUnattachedMedia({
           key,
           error,
         },
-      );
-    }
-  }
-  return result;
+      ),
+  });
 }

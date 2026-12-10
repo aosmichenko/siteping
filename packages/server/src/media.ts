@@ -17,6 +17,7 @@ import {
   MAX_ATTACHMENTS_PER_MESSAGE,
 } from "@siteping/core/attachments";
 import { ERROR_MESSAGES } from "./constants.js";
+import { type ResolvedMediaSweep, resolveMediaSweep } from "./media-sweep.js";
 import type { SitepingMediaOptions } from "./options.js";
 import { type ResolvedUploadLimit, resolveUploadLimit } from "./upload-limit.js";
 
@@ -28,6 +29,8 @@ export interface ResolvedMedia {
   maxVideoBytes: number;
   /** The upload budget, `null` when turned off. */
   uploadLimit: ResolvedUploadLimit | null;
+  /** The automatic sweep of unattached uploads, `null` when turned off. */
+  sweep: ResolvedMediaSweep | null;
 }
 
 function assertByteLimit(name: string, value: number): void {
@@ -86,6 +89,7 @@ export function resolveMedia(media: SitepingMediaOptions | undefined, store: Sit
     maxImageBytes,
     maxVideoBytes,
     uploadLimit: resolveUploadLimit(media.uploadLimit),
+    sweep: resolveMediaSweep(media.sweep),
   };
 }
 

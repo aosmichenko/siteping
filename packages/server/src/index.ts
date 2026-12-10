@@ -28,6 +28,7 @@ export type {
 // cannot run with, and adapter-prisma's copy of the class is another one.
 export { isSitepingConfigError, SITEPING_PROTOCOL_VERSION } from "@siteping/core";
 export { createSitepingHandler } from "./handler.js";
+export type { SweepMediaOptions, SweepMediaResult } from "./media-sweep.js";
 export type {
   SitepingAccessControl,
   SitepingAccessHandlerOptions,
@@ -42,6 +43,7 @@ export type {
   SitepingHttpMethod,
   SitepingLifecycleHooks,
   SitepingMediaOptions,
+  SitepingMediaSweepOptions,
   SitepingPrincipal,
   SitepingProjectContext,
   SitepingRequestContext,

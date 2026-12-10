@@ -133,6 +133,16 @@ export function createMediaStorage(
       return key.slice(keyPrefix.length, keyPrefix.length + BINDING_HEX_LENGTH) === (await bindingOf(clientId));
     },
 
+    ...(objectStore.list && {
+      async *listFiles() {
+        const list = objectStore.list?.bind(objectStore);
+        if (!list) return;
+        for await (const { key, storedAt } of list(keyPrefix)) {
+          if (isGeneratedMediaKey(key, keyPrefix)) yield { url: objectStore.urlFor(key), storedAt };
+        }
+      },
+    }),
+
     async delete(url) {
       const key = keyOf(url);
       if (!key) {

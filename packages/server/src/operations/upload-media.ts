@@ -2,12 +2,14 @@ import type { MediaAttachment, SitepingStore } from "@siteping/core";
 import { attachmentKindOf, matchesMediaSignature, toAttachmentMimeType } from "@siteping/core/attachments";
 import { ERROR_MESSAGES } from "../constants.js";
 import { attachmentsReady, maxBytesFor, type ResolvedMedia } from "../media.js";
+import type { MediaSweeper } from "../media-sweep.js";
 import type { Pipeline, Scope } from "../pipeline.js";
 import { mediaUploadQuerySchema } from "../validation.js";
 
 interface UploadMediaDependencies<Principal> {
   store: SitepingStore;
   media: ResolvedMedia | null;
+  sweeper: MediaSweeper;
   pipeline: Pipeline<Principal>;
 }
 
@@ -28,7 +30,12 @@ function readUploadQuery(request: Request): Record<string, string> {
  * stored: an accepted type, the file's first bytes matching it, a size within
  * the limit of its kind, and the access policy's word (`uploadMedia`).
  */
-export function uploadMediaOperation<Principal>({ store, media, pipeline }: UploadMediaDependencies<Principal>) {
+export function uploadMediaOperation<Principal>({
+  store,
+  media,
+  sweeper,
+  pipeline,
+}: UploadMediaDependencies<Principal>) {
   return async (scope: Scope<Principal>): Promise<Response> => {
     const { request } = scope.context;
     if (!media) return pipeline.error(scope, 501, ERROR_MESSAGES.mediaUnsupported);
@@ -79,6 +86,8 @@ export function uploadMediaOperation<Principal>({ store, media, pipeline }: Uplo
         name,
         size: bytes.byteLength,
       };
+      // Uploads are what leaves files behind: the clean-up runs when one is due.
+      sweeper.maybeRun();
       return pipeline.json(scope, attachment, { status: 201 });
     } catch (error) {
       return pipeline.fail(scope, "[siteping] Failed to store an attachment", error);

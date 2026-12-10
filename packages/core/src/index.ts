@@ -59,6 +59,12 @@ export {
   buildFeedbackRecord,
   createCollectionStore,
 } from "./store-helpers.js";
+export {
+  DEFAULT_UNATTACHED_MEDIA_GRACE_MS,
+  fileKeyOfUrl,
+  type SweepResult,
+  sweepUnattached,
+} from "./sweep-media.js";
 export { REPLACEMENT_CHARACTER, toStorableText, toStorableValue, UNSTORABLE_CODE_UNITS } from "./text.js";
 export type { AssertEqual, IfEquals, Prettify, Serialized } from "./type-utils.js";
 export { hasOwn, isRecord } from "./type-utils.js";

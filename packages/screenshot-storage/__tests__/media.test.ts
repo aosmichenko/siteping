@@ -73,6 +73,23 @@ describe("createMediaStorage", () => {
     expect(objects.keys()).toHaveLength(0);
   });
 
+  it("lists its own files — URLs and store times — for the server's sweep, and nothing else", async () => {
+    const objects = createMemoryObjectStore({ publicBaseUrl: BASE });
+    const storage = createMediaStorage(objects);
+    const { url } = await storage.upload(PNG.slice(), forMessage("c", "image/png"));
+    await createScreenshotStorage(objects).upload(`data:image/png;base64,${btoa(String.fromCharCode(...PNG))}`, {
+      feedbackId: "f",
+      mimeType: "image/png",
+    });
+    const listed = [];
+    for await (const file of storage.listFiles?.() ?? []) listed.push(file);
+    expect(listed).toEqual([{ url, storedAt: expect.any(Date) }]);
+
+    // A backend that cannot list gives a storage that cannot either.
+    const { list: _list, ...unlistable } = objects;
+    expect(createMediaStorage(unlistable).listFiles).toBeUndefined();
+  });
+
   it("refuses an unsafe key prefix", () => {
     expect(() => createMediaStorage(createMemoryObjectStore({ publicBaseUrl: BASE }), { keyPrefix: "../" })).toThrow(
       /keyPrefix/,
@@ -297,6 +314,16 @@ describe("sweepUnattachedMedia", () => {
     expect(result.removed).toHaveLength(1);
     expect(result.failed).toHaveLength(1);
     expect(warn).toHaveBeenCalledOnce();
+  });
+
+  it("refuses a store whose database lacks the attachments columns: every file would look unattached", async () => {
+    const { objects, upload } = await setup();
+    await upload("sent");
+    const store = { attachmentUrls: async () => [], canKeepAttachments: async () => false };
+    await expect(
+      sweepUnattachedMedia({ objectStore: objects, store, now: new Date(Date.now() + 2 * DAY) }),
+    ).rejects.toThrow(/migrate it first/);
+    expect(objects.keys()).toHaveLength(1);
   });
 
   it("refuses to run without a listing on either side, removing nothing", async () => {

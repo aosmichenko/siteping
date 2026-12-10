@@ -8,6 +8,7 @@ import type {
   SitepingLogger,
   SitepingStore,
 } from "@siteping/core";
+import type { SweepMediaOptions, SweepMediaResult } from "./media-sweep.js";
 import type { UploadLimitOptions } from "./upload-limit.js";
 import type { WebhookConfig } from "./webhooks.js";
 
@@ -190,6 +191,30 @@ export interface SitepingMediaOptions {
    * — for a limiter you already run in front of the endpoint.
    */
   uploadLimit?: UploadLimitOptions | false | undefined;
+  /**
+   * The clean-up of uploads no message holds — files uploaded for a
+   * feedback or a reply that was never sent. On by default when the storage
+   * can list and delete its files (`createMediaStorage` over the S3,
+   * filesystem, database or memory backends): after an upload, the handler
+   * starts one in the background when the last one in this process is older
+   * than `everyMs`, and removes the unreferenced files older than
+   * `olderThanMs`. Run it from a cron job instead with `handler.sweepMedia()`
+   * — on serverless platforms, where a process seldom lives that long — and
+   * turn this off with `false`.
+   */
+  sweep?: SitepingMediaSweepOptions | false | undefined;
+}
+
+/** When the automatic media sweep runs — see `SitepingMediaOptions.sweep`. */
+export interface SitepingMediaSweepOptions {
+  /** Least time between two automatic sweeps of one process, in milliseconds — six hours by default. */
+  everyMs?: number | undefined;
+  /**
+   * Leave uploads younger than this alone, in milliseconds — 24 hours by
+   * default: a visitor may still be writing the message the file is for. A
+   * draft left open longer loses its files.
+   */
+  olderThanMs?: number | undefined;
 }
 
 /** Options shared by both access policies. */
@@ -390,4 +415,12 @@ export interface SitepingHandler {
   GET: (request: Request) => Promise<Response>;
   PATCH: (request: Request) => Promise<Response>;
   DELETE: (request: Request) => Promise<Response>;
+  /**
+   * Remove the uploads no message holds, now — for a cron job (Vercel Cron,
+   * GitHub Actions, a system crontab calling your route). One run at a time
+   * per process. Rejects without `media`, or when its storage cannot list or
+   * delete files. Skips (`skipped: "not-migrated"`) while the database lacks
+   * the `attachments` columns, where every file would look unattached.
+   */
+  sweepMedia(options?: SweepMediaOptions): Promise<SweepMediaResult>;
 }

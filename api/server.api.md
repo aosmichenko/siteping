@@ -202,6 +202,10 @@ export interface MediaAttachment {
 
 export interface MediaStorage {
     delete?(url: string): Promise<void>;
+    listFiles?(): AsyncIterable<{
+        storedAt: Date;
+        url: string;
+    }>;
     owns(url: string, clientId: string): Promise<boolean> | boolean;
     upload(bytes: Uint8Array<ArrayBuffer>, context: {
         clientId: string;
@@ -281,6 +285,7 @@ export interface SitepingHandler {
     OPTIONS: (request: Request) => Response;
     PATCH: (request: Request) => Promise<Response>;
     POST: (request: Request) => Promise<Response>;
+    sweepMedia(options?: SweepMediaOptions): Promise<SweepMediaResult>;
 }
 
 export interface SitepingHandlerBaseOptions<Principal> {
@@ -320,7 +325,13 @@ export interface SitepingMediaOptions {
     maxVideoBytes?: number | undefined;
     mimeTypes?: ReadonlyArray<AttachmentMimeType> | undefined;
     storage: MediaStorage;
+    sweep?: SitepingMediaSweepOptions | false | undefined;
     uploadLimit?: UploadLimitOptions | false | undefined;
+}
+
+export interface SitepingMediaSweepOptions {
+    everyMs?: number | undefined;
+    olderThanMs?: number | undefined;
 }
 
 export type SitepingPrincipal = number | object | string;
@@ -354,6 +365,18 @@ export interface SitepingStore {
 export interface SlackWebhookPayload {
     blocks: ReadonlyArray<SlackContextBlock | SlackHeaderBlock | SlackSectionBlock>;
     text: string;
+}
+
+export interface SweepMediaOptions {
+    dryRun?: boolean | undefined;
+    olderThanMs?: number | undefined;
+}
+
+export interface SweepMediaResult {
+    failed: string[];
+    removed: string[];
+    scanned: number;
+    skipped?: "not-migrated" | undefined;
 }
 
 export interface UploadLimitOptions {

@@ -6,7 +6,7 @@ import type {
   MediaAttachment,
   MediaStorage,
 } from "@siteping/core";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { responseSchemas } from "../scripts/openapi.js";
 import {
   createMemoryUploadLimiter,
@@ -14,6 +14,7 @@ import {
   isSitepingConfigError,
   type SitepingAuthorizationContext,
   type SitepingHandler,
+  type SitepingMediaSweepOptions,
 } from "../src/index.js";
 import { validPayloadNoAnnotations } from "./fixtures.js";
 
@@ -32,19 +33,25 @@ const WEBM = Uint8Array.from([0x1a, 0x45, 0xdf, 0xa3, 0x9f, 0x42, 0x86, 0x81]);
 
 /** An in-memory `MediaStorage`: random URLs under `MEDIA_BASE`, owned for the message they were uploaded for. */
 function memoryMedia() {
-  const files = new Map<string, { bytes: Uint8Array; mimeType: string; projectName: string; clientId: string }>();
+  const files = new Map<
+    string,
+    { bytes: Uint8Array; mimeType: string; projectName: string; clientId: string; storedAt: Date }
+  >();
   let next = 0;
   const storage: MediaStorage & { files: typeof files } = {
     files,
     async upload(bytes, { mimeType, projectName, clientId }) {
       next += 1;
       const url = `${MEDIA_BASE}/file-${next}-${Math.random().toString(16).slice(2)}`;
-      files.set(url, { bytes: bytes.slice(), mimeType, projectName, clientId });
+      files.set(url, { bytes: bytes.slice(), mimeType, projectName, clientId, storedAt: new Date() });
       return { url };
     },
     owns: (url, clientId) => files.get(url)?.clientId === clientId,
     async delete(url) {
       files.delete(url);
+    },
+    async *listFiles() {
+      for (const [url, file] of [...files]) yield { url, storedAt: file.storedAt };
     },
   };
   return storage;
@@ -138,7 +145,13 @@ describe("media route — POST with a file body", () => {
       expect(response.status).toBe(201);
       const attachment = responseSchemas.attachment.parse(await response.json());
       expect(attachment).toEqual({ url: expect.any(String), mimeType, kind, name: "clip", size: bytes.byteLength });
-      expect(storage.files.get(attachment.url)).toEqual({ bytes, mimeType, projectName: PROJECT, clientId: "c-1" });
+      expect(storage.files.get(attachment.url)).toEqual({
+        bytes,
+        mimeType,
+        projectName: PROJECT,
+        clientId: "c-1",
+        storedAt: expect.any(Date),
+      });
     }
   });
 
@@ -687,5 +700,121 @@ describe("a database ahead of its migration", () => {
     expect(created.status).toBe(503);
     // Without attachments, the same feedback goes through.
     expect((await createFeedback(handler, [], "stale")).status).toBe(201);
+  });
+});
+
+describe("cleaning up uploads no message holds", () => {
+  const HOUR = 60 * 60 * 1000;
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** A handler over a memory store and media storage, with a file attached to a feedback and one abandoned. */
+  async function setup(sweep?: SitepingMediaSweepOptions | false) {
+    const storage = memoryMedia();
+    const error = vi.fn();
+    const waitUntil = vi.fn();
+    const handler = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage, ...(sweep !== undefined && { sweep }) },
+      logger: { error },
+      waitUntil,
+    });
+    const kept = await uploaded(handler, PNG, "image/png", "kept.png", "sent");
+    expect((await createFeedback(handler, [kept], "sent")).status).toBe(201);
+    const abandoned = await uploaded(handler, PNG, "image/png", "abandoned.png", "never-sent");
+    return { storage, handler, kept, abandoned, error, waitUntil };
+  }
+
+  it("sweepMedia() removes the old files no message references, and keeps the rest", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { storage, handler, kept, abandoned } = await setup(false);
+
+    // Within the grace period, nothing goes.
+    expect(await handler.sweepMedia()).toEqual({ scanned: 2, removed: [], failed: [] });
+
+    vi.setSystemTime(Date.now() + 25 * HOUR);
+    expect(await handler.sweepMedia({ dryRun: true })).toEqual({ scanned: 2, removed: [abandoned.url], failed: [] });
+    expect(storage.files.size).toBe(2);
+    expect(await handler.sweepMedia()).toEqual({ scanned: 2, removed: [abandoned.url], failed: [] });
+    expect([...storage.files.keys()]).toEqual([kept.url]);
+  });
+
+  it("runs on its own after an upload, at most once per interval, through waitUntil", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { storage, handler, kept, abandoned, waitUntil } = await setup({ everyMs: 6 * HOUR, olderThanMs: HOUR });
+    // The setup's first upload started a sweep (nothing old yet); the second one was within the interval.
+    expect(waitUntil).toHaveBeenCalledOnce();
+    await waitUntil.mock.calls[0]?.[0];
+    expect(storage.files.has(abandoned.url)).toBe(true);
+
+    vi.setSystemTime(Date.now() + 2 * HOUR);
+    await uploaded(handler, PNG, "image/png", "c.png", "other");
+    expect(waitUntil).toHaveBeenCalledOnce();
+
+    vi.setSystemTime(Date.now() + 5 * HOUR);
+    await uploaded(handler, PNG, "image/png", "d.png", "another");
+    expect(waitUntil).toHaveBeenCalledTimes(2);
+    await waitUntil.mock.calls[1]?.[0];
+    expect(storage.files.has(abandoned.url)).toBe(false);
+    expect(storage.files.has(kept.url)).toBe(true);
+  });
+
+  it("is off with `sweep: false`, and with a storage that cannot list its files", async () => {
+    const off = await setup(false);
+    expect(off.waitUntil).not.toHaveBeenCalled();
+
+    const storage = memoryMedia();
+    const { listFiles: _listFiles, ...unlistable } = storage;
+    const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage: unlistable } });
+    expect((await upload(handler, PNG, "image/png")).status).toBe(201);
+    await expect(handler.sweepMedia()).rejects.toThrow(/cannot list or delete/);
+    await expect(createSitepingHandler({ store: new MemoryStore() }).sweepMedia()).rejects.toThrow(/no `media`/);
+  });
+
+  it("skips a database without the attachments columns, where every file would look unattached", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const storage = memoryMedia();
+    let migrated = true;
+    const store = new Proxy(new MemoryStore(), {
+      get: (target, property, receiver) =>
+        property === "canKeepAttachments" ? async () => migrated : (Reflect.get(target, property, receiver) as unknown),
+    });
+    const handler = createSitepingHandler({ store, media: { storage, sweep: false } });
+    await uploaded(handler, PNG, "image/png", "a.png", "x");
+    migrated = false;
+    vi.setSystemTime(Date.now() + 25 * HOUR);
+    expect(await handler.sweepMedia()).toEqual({ scanned: 0, removed: [], failed: [], skipped: "not-migrated" });
+    expect(storage.files.size).toBe(1);
+  });
+
+  it("logs the files it could not remove and goes on", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { storage, handler, error } = await setup(false);
+    await uploaded(handler, PNG, "image/png", "e.png", "also-never-sent");
+    const remove = storage.delete?.bind(storage);
+    let calls = 0;
+    storage.delete = async (url) => {
+      calls += 1;
+      if (calls === 1) throw new Error("bucket down");
+      await remove?.(url);
+    };
+    vi.setSystemTime(Date.now() + 25 * HOUR);
+    const result = await handler.sweepMedia();
+    expect(result.removed).toHaveLength(1);
+    expect(result.failed).toHaveLength(1);
+    expect(error).toHaveBeenCalledWith(
+      "[siteping] Media sweep: some unattached uploads could not be removed",
+      expect.objectContaining({ urls: result.failed }),
+    );
+  });
+
+  it("refuses an interval or a grace period that could not work", () => {
+    for (const sweep of [{ everyMs: 0 }, { olderThanMs: Number.NaN }]) {
+      expect(() =>
+        createSitepingHandler({ store: new MemoryStore(), media: { storage: memoryMedia(), sweep } }),
+      ).toThrow(/must be a positive number/);
+    }
   });
 });

@@ -90,9 +90,16 @@ export interface MediaStorage {
   owns(url: string, clientId: string): boolean | Promise<boolean>;
   /**
    * Optional — remove a stored file: the handler calls it for the files of a
-   * deleted feedback, reply or project. Failures are logged, never surfaced.
+   * deleted feedback, reply or project, and for uploads no message holds
+   * (see `listFiles`). Failures are logged, never surfaced.
    */
   delete?(url: string): Promise<void>;
+  /**
+   * Optional — every file this storage holds, with when it was stored. With
+   * it and `delete`, `@siteping/server` removes the uploads no message
+   * references (its `media.sweep`, and `handler.sweepMedia()`).
+   */
+  listFiles?(): AsyncIterable<{ url: string; storedAt: Date }>;
 }
 
 /**

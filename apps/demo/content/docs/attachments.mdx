@@ -52,6 +52,7 @@ It answers byte ranges (`206 Partial Content`): Safari plays a `<video>` only fr
 | `maxImageBytes` | 10 MiB | Largest image |
 | `maxVideoBytes` | 100 MiB | Largest video |
 | `uploadLimit` | 500 uploads and 2 GiB per project and hour | The [upload budget](#upload-budget); `false` turns it off |
+| `sweep` | every 6 hours, files older than 24 hours | The [clean-up of unattached uploads](#uploads-no-message-holds); `false` turns it off |
 
 Types: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` and `video/quicktime` (iPhone and macOS recordings). SVG is never accepted: opened directly, it runs scripts with the origin that serves it. A message carries at most 6 attachments (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
@@ -66,15 +67,30 @@ Every upload names the message it is for (its `clientId`), and `createMediaStora
 
 ## Uploads no message holds
 
-A file is uploaded as soon as it is picked, before its message is sent: a visitor who closes the page leaves it behind, and so does anyone who uploads without posting. `sweepUnattachedMedia` removes those. Run it on a schedule:
+A file is uploaded as soon as it is picked, before its message is sent: a visitor who closes the page leaves it behind, and so does anyone who uploads without posting. The handler removes those on its own: after an upload, when its last clean-up in this process is more than **6 hours** old, it starts one in the background (through `waitUntil` when you pass it). A clean-up lists every attachment the store references, then every file of the media storage, and removes the files no message references that are older than **24 hours** — a visitor may still be writing. Files are matched by key, so a changed `publicBaseUrl` never makes an attached file look unattached. It needs a storage that can list and delete its files: `createMediaStorage` over the S3, filesystem, database or memory backends.
 
 ```ts
-import { sweepUnattachedMedia } from "@siteping/screenshot-storage";
-
-const { removed } = await sweepUnattachedMedia({ objectStore: mediaObjects, store });
+media: {
+  storage,
+  sweep: { everyMs: 60 * 60 * 1000, olderThanMs: 12 * 60 * 60 * 1000 }, // or `false`
+},
 ```
 
-It lists every attachment the store references, then every media object older than `olderThanMs` (24 hours by default: a visitor may still be writing), and removes the ones no message holds. Files are matched by key, so a changed `publicBaseUrl` never makes an attached file look unattached; `dryRun: true` lists what it would remove. The object store must list its objects: the S3, filesystem, database and memory backends do.
+On serverless platforms a process seldom lives 6 hours, and each new one cleans up on its first upload. Run it from a cron job instead, and turn the automatic one off with `sweep: false`:
+
+```ts
+// app/api/cron/siteping-sweep/route.ts — called by Vercel Cron (vercel.json "crons"), GitHub Actions, crontab…
+import { handler } from "@/lib/siteping"; // the object createSitepingHandler returned
+
+export async function GET(request: Request) {
+  if (request.headers.get("Authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+    return new Response(null, { status: 401 });
+  }
+  return Response.json(await handler.sweepMedia()); // { scanned, removed, failed }
+}
+```
+
+`handler.sweepMedia({ dryRun: true })` lists what it would remove. A clean-up is skipped (`skipped: "not-migrated"`) while the database lacks the `attachments` columns, where every file would look unattached. Without the handler at hand, `sweepUnattachedMedia({ objectStore, store })` from `@siteping/screenshot-storage` does the same over an object store.
 
 ## Upload budget
 
