@@ -199,7 +199,7 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
       onCreated: hooks.onCreated?.bind(hooks),
     }),
   );
-  const uploadMedia = uploadMediaOperation({ media, pipeline });
+  const uploadMedia = uploadMediaOperation({ store, media, pipeline });
 
   return {
     OPTIONS: (request: Request): Response => preflightResponse(request, allowedOrigins),

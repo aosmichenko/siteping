@@ -105,8 +105,17 @@ export function maxBytesFor(media: ResolvedMedia, mimeType: AttachmentMimeType):
   return attachmentKindOf(mimeType) === "video" ? media.maxVideoBytes : media.maxImageBytes;
 }
 
-/** A message's checked attachments, or why they are refused. */
-export type AttachmentCheck = { ok: true; value: MediaAttachment[] } | { ok: false; error: string };
+/**
+ * Whether the store can keep attachments right now — `false` while its
+ * database lacks the columns (a deploy ahead of its migration). Stores
+ * without the method always can.
+ */
+export async function attachmentsReady(store: SitepingStore): Promise<boolean> {
+  return store.canKeepAttachments ? (await store.canKeepAttachments()) === true : true;
+}
+
+/** A message's checked attachments, or why they are refused (and with which status). */
+export type AttachmentCheck = { ok: true; value: MediaAttachment[] } | { ok: false; status: 400 | 503; error: string };
 
 /**
  * The attachments a message may be stored with: each one uploaded through
@@ -118,14 +127,17 @@ export async function checkAttachments(
   media: ResolvedMedia | null,
   attachments: ReadonlyArray<MediaAttachment> | undefined,
   clientId: string,
+  store: SitepingStore,
 ): Promise<AttachmentCheck> {
   if (!attachments || attachments.length === 0) return { ok: true, value: [] };
-  if (!media) return { ok: false, error: ERROR_MESSAGES.mediaUnsupported };
+  if (!media) return { ok: false, status: 400, error: ERROR_MESSAGES.mediaUnsupported };
+  // A database ahead of its migration: retry once it is migrated.
+  if (!(await attachmentsReady(store))) return { ok: false, status: 503, error: ERROR_MESSAGES.attachmentsNotMigrated };
   const checked: MediaAttachment[] = [];
   const seen = new Set<string>();
   for (const attachment of attachments) {
     if (!media.mimeTypes.includes(attachment.mimeType)) {
-      return { ok: false, error: ERROR_MESSAGES.attachmentTypeUnsupported };
+      return { ok: false, status: 400, error: ERROR_MESSAGES.attachmentTypeUnsupported };
     }
     // One file listed twice would be deleted once and shown twice.
     if (seen.has(attachment.url)) continue;
@@ -136,7 +148,7 @@ export async function checkAttachments(
     } catch {
       owned = false;
     }
-    if (!owned) return { ok: false, error: ERROR_MESSAGES.attachmentNotOwned };
+    if (!owned) return { ok: false, status: 400, error: ERROR_MESSAGES.attachmentNotOwned };
     checked.push({
       url: attachment.url,
       mimeType: attachment.mimeType,

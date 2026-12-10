@@ -5,7 +5,7 @@ import {
   type SitepingStore,
 } from "@siteping/core";
 import { LIST_QUERY_KEYS } from "../constants.js";
-import { attachmentCapabilities, type ResolvedMedia } from "../media.js";
+import { attachmentCapabilities, attachmentsReady, type ResolvedMedia } from "../media.js";
 import type { Pipeline, WireFeedback } from "../pipeline.js";
 import { getQuerySchema } from "../validation.js";
 
@@ -55,9 +55,11 @@ export function listFeedbacksOperation<Principal>({ store, pipeline, media }: Li
       // GET can be public (no apiKey, or "GET" in publicEndpoints for widget
       // hosts) — the scope redacts author emails unless the requester may read them.
       const page = await store.getFeedbacks(query.value);
-      const [feedbacks, canDeleteAll] = await Promise.all([
+      const [feedbacks, canDeleteAll, canAttach] = await Promise.all([
         Promise.all(page.feedbacks.map((feedback) => pipeline.present(scope, feedback))),
         pipeline.may(scope, "DELETE", { action: "deleteAll", projectName }),
+        // Not advertised while the database lacks the columns: clients offer no Attach button.
+        media ? attachmentsReady(store) : false,
       ]);
       return pipeline.json(
         scope,
@@ -72,7 +74,7 @@ export function listFeedbacksOperation<Principal>({ store, pipeline, media }: Li
             comments: store.addComment !== undefined,
             deleteComments: store.deleteComment !== undefined,
             // And their attach button, unless the media route takes uploads.
-            attachments: attachmentCapabilities(media),
+            attachments: canAttach ? attachmentCapabilities(media) : null,
           },
           // And the actions this requester would be refused.
           permissions: { canDeleteAll },

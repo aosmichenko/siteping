@@ -408,6 +408,11 @@ export function generateOpenApiDocument(): Record<string, unknown> {
             "501": response(
               "Comment: the store behind the endpoint keeps no comments. Upload: the handler has no media storage.",
             ),
+            "503": response(
+              "Upload, or a feedback or a comment carrying attachments: the database lacks the attachments columns " +
+                "(a deploy ahead of its migration). Lists advertise no `capabilities.attachments` meanwhile; worth a " +
+                "retry once the database is migrated.",
+            ),
             ...common,
           },
         },

@@ -97,3 +97,22 @@ describe("createSitepingHandler — @siteping/server options", () => {
     );
   });
 });
+
+describe("createSitepingHandler — a missing column through a driver adapter", () => {
+  it("gives the sync hint for Prisma 7's raw database error too (no P2022 there)", async () => {
+    const prisma = fakePrisma();
+    const driverError = Object.assign(new Error("Database error. Code: `1`."), {
+      code: "P2039",
+      meta: {
+        driverAdapterError: {
+          cause: { originalCode: "1", originalMessage: "SQLITE_ERROR: no such column: main.SitepingFeedback.x" },
+        },
+      },
+    });
+    vi.spyOn(prisma.sitepingFeedback, "findMany").mockRejectedValue(driverError);
+    const handler = createSitepingHandler({ prisma, logger: silentLogger() });
+    expect(((await (await handler.GET(new Request(LIST))).json()) as { error: string }).error).toContain(
+      "A SitePing column is missing",
+    );
+  });
+});

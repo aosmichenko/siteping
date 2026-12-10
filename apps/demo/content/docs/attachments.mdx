@@ -122,7 +122,7 @@ Slack and Discord messages say what a feedback or a reply carries (`2 images, 1 
 | `name` | `string` | The file name, 1 to 200 characters, for display |
 | `size` | `number` | Bytes |
 
-Feedbacks and comments carry `attachments`, a list in the order they were attached: `[]` when there are none. The stores keep it in an `attachments` JSON column on both tables — run `npx @siteping/cli sync` (Prisma), or migrate (Drizzle: `jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, `text NOT NULL DEFAULT '[]'` on SQLite; see the [upgrade guide](/docs/upgrade#sitepingadapter-drizzle)). A database deployed without the column says so: Prisma answers `A SitePing column is missing. Run 'npx @siteping/cli sync', then 'npx prisma db push'…` (which `npx @siteping/cli doctor` prints), and the Drizzle store's logged error names the `drizzle-kit` migration to run.
+Feedbacks and comments carry `attachments`, a list in the order they were attached: `[]` when there are none. The stores keep it in an `attachments` JSON column on both tables — run `npx @siteping/cli sync` (Prisma), or migrate (Drizzle: `jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, `text NOT NULL DEFAULT '[]'` on SQLite; see the [upgrade guide](/docs/upgrade#sitepingadapter-drizzle)). A database deployed without the columns keeps working without attachments: the store logs the migration to run once, lists advertise no `capabilities.attachments` (no Attach button), uploads and messages carrying attachments answer `503`, and attachments turn on by themselves once the columns exist (checked every 30 seconds, no restart).
 
 ## HTTP API
 
@@ -148,6 +148,7 @@ It answers `201` with the attachment, which the message with that `clientId` the
 | `429` | Past the [upload budget](#upload-budget), with `Retry-After` |
 | `415` | A type the server does not take, or bytes that are not what the type says (an HTML page labelled `video/mp4`) |
 | `501` | No media storage |
+| `503` | The database lacks the `attachments` columns yet (a deploy ahead of its migration); retry once it is migrated |
 
 The access policy is asked with `action: "uploadMedia"` and the project. Under the `apiKey` policy the upload is a `POST`, public like feedback submissions.
 

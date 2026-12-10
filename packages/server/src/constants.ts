@@ -62,6 +62,7 @@ export const ERROR_MESSAGES = {
   attachmentTooLarge: "The file is too large",
   attachmentNotOwned: "An attachment was not uploaded to this server",
   tooManyUploads: "Too many uploads, try again later",
+  attachmentsNotMigrated: "Attachments are unavailable until the database is migrated",
   internalServerError: "Internal server error",
 } as const;
 

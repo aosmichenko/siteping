@@ -159,13 +159,18 @@ export class PrismaStore implements SitepingStore {
     constructor(prisma: SitepingPrismaClient, options?: PrismaStoreOptions);
     readonly addComment?: (feedbackId: string, data: CommentCreateInput) => Promise<CommentRecord>;
     readonly addCommentIfAbsent?: (feedbackId: string, data: CommentCreateInput) => Promise<CommentCreateOutcome>;
+    private assertAttachmentsStorable;
+    private readonly attachmentColumns;
     readonly attachmentUrls?: (scope: AttachmentScope) => Promise<string[]>;
+    readonly canKeepAttachments?: () => Promise<boolean>;
     private caseInsensitiveSearch;
+    private commentRead;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
     deleteAllFeedbacks(projectName: string): Promise<void>;
     readonly deleteComment?: (feedbackId: string, commentId: string) => Promise<void>;
     deleteFeedback(id: string): Promise<void>;
     private discardScreenshots;
+    private feedbackRead;
     findByClientId(clientId: string): Promise<FeedbackRecord | null>;
     private findComment;
     getFeedbacks(query: FeedbackQuery): Promise<FeedbackPage>;
@@ -177,12 +182,15 @@ export class PrismaStore implements SitepingStore {
     private listAttachmentUrls;
     private readonly logger;
     private prisma;
+    private probeAttachmentColumns;
+    private readsWithoutAttachments;
     private removeComment;
     private readonly screenshotStorage;
     private storedScreenshotUrls;
     updateFeedback(id: string, data: FeedbackUpdateInput): Promise<FeedbackRecord>;
     private uploadScreenshot;
     verifyProjectOwnership(id: string, projectName: string): Promise<boolean>;
+    private readonly withoutAttachments;
 }
 
 export interface PrismaStoreOptions {
@@ -239,6 +247,7 @@ export interface SitepingStore {
     addComment?(feedbackId: string, data: CommentCreateInput): Promise<CommentRecord>;
     addCommentIfAbsent?(feedbackId: string, data: CommentCreateInput): Promise<CommentCreateOutcome>;
     attachmentUrls?(scope: AttachmentScope): Promise<string[]>;
+    canKeepAttachments?(): Promise<boolean>;
     createFeedback(data: FeedbackCreateInput): Promise<FeedbackRecord>;
     createFeedbackIfAbsent?(data: FeedbackCreateInput): Promise<FeedbackCreateOutcome>;
     deleteAllFeedbacks(projectName: string): Promise<void>;

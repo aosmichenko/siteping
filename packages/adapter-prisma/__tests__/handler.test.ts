@@ -659,7 +659,10 @@ describe("createSitepingHandler", () => {
       });
       const res = await handler.DELETE(req);
       expect(res.status).toBe(200);
-      expect(prisma.sitepingFeedback.delete).toHaveBeenCalledWith({ where: { id: "fb-1" } });
+      expect(prisma.sitepingFeedback.delete).toHaveBeenCalledWith({
+        where: { id: "fb-1" },
+        select: { screenshotUrl: true },
+      });
     });
 
     it("deletes all feedbacks for a project", async () => {

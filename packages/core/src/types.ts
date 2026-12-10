@@ -1244,6 +1244,16 @@ export interface SitepingStore {
    * file. Returns `[]` (not an error) when nothing matches; duplicates may occur.
    */
   attachmentUrls?(scope: AttachmentScope): Promise<string[]>;
+  /**
+   * Optional, alongside `attachmentUrls` — whether the database holds the
+   * `attachments` columns right now. A SQL store deployed before its
+   * migration answers `false`: it keeps serving feedbacks and replies
+   * without attachments, and `@siteping/server` turns them off (no
+   * `capabilities.attachments`, uploads answer `503`) until it answers
+   * `true` — which it re-checks on its own, so a migration applied while the
+   * server runs needs no restart. Absent: always `true`.
+   */
+  canKeepAttachments?(): Promise<boolean>;
 }
 
 /** Payload sent from the widget to the server when submitting feedback. */

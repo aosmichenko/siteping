@@ -31,7 +31,7 @@ import { PrismaLibSql } from "@prisma/adapter-libsql";
 import type { FeedbackRecord } from "@siteping/core";
 import { StoreValueTooLongError } from "@siteping/core";
 import { testSitepingStore } from "@siteping/core/testing";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, describe, expect, it, vi } from "vitest";
 import { syncPrismaModels } from "../../cli/src/generators/prisma.js";
 import { type PrismaModelDelegate, PrismaStore, type SitepingPrismaClient } from "../src/index.js";
 
@@ -40,6 +40,7 @@ type TestClient = SitepingPrismaClient & {
   sitepingComment: PrismaModelDelegate;
   sitepingAnnotation: PrismaModelDelegate;
   $disconnect(): Promise<void>;
+  $executeRawUnsafe(query: string): Promise<number>;
 };
 
 const packageDir = fileURLToPath(new URL("..", import.meta.url));
@@ -261,3 +262,77 @@ describe(`PrismaStore on ${provider}, Prisma ${prismaMajor}`, () => {
     expect(rows.map((row) => row.projectName).sort()).toEqual(["ACME ", "Acmé"]);
   });
 });
+
+// A deploy ahead of `npx prisma db push`: the client generated from the synced
+// schema knows the `attachments` columns, the database does not hold them yet.
+describe.runIf(provider === "sqlite")(
+  `PrismaStore on a database without the attachments columns, Prisma ${prismaMajor}`,
+  () => {
+    const feedbackInput = (clientId: string) => ({
+      projectName: "migrating",
+      type: "bug" as const,
+      message: `m ${clientId}`,
+      status: "open" as const,
+      url: "https://example.com/",
+      viewport: "1x1",
+      userAgent: "ua",
+      authorName: "a",
+      authorEmail: "a@example.com",
+      clientId,
+      annotations: [],
+    });
+    const file = {
+      url: "https://media.example.com/f.png",
+      mimeType: "image/png" as const,
+      kind: "image" as const,
+      name: "f.png",
+      size: 1,
+    };
+
+    it("keeps working without attachments, refuses them, and turns them on once migrated — no restart", async () => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      await prisma.sitepingComment.deleteMany({ where: {} });
+      await prisma.sitepingAnnotation.deleteMany({ where: {} });
+      await prisma.sitepingFeedback.deleteMany({ where: {} });
+      await prisma.$executeRawUnsafe("ALTER TABLE SitepingComment DROP COLUMN attachments");
+      await prisma.$executeRawUnsafe("ALTER TABLE SitepingFeedback DROP COLUMN attachments");
+      const warn = vi.fn();
+      try {
+        const store = new PrismaStore(prisma, { caseInsensitiveSearch, logger: { warn } });
+        expect(await store.canKeepAttachments?.()).toBe(false);
+        expect(String(warn.mock.calls[0]?.[0])).toContain("npx prisma db push");
+
+        const created = await store.createFeedback(feedbackInput("before"));
+        await store.addComment?.(created.id, {
+          body: "reply",
+          authorName: "b",
+          authorEmail: "",
+          authorRole: "team",
+          clientId: "reply-before",
+        });
+        const { feedbacks } = await store.getFeedbacks({ projectName: "migrating" });
+        expect(feedbacks.map((f) => [f.message, f.comments?.map((c) => c.body)])).toEqual([["m before", ["reply"]]]);
+        expect((await store.findByClientId("before"))?.id).toBe(created.id);
+        expect((await store.updateFeedback(created.id, { status: "in_progress", resolvedAt: null })).status).toBe(
+          "in_progress",
+        );
+        expect(await store.attachmentUrls?.({ kind: "all" })).toEqual([]);
+        await expect(store.createFeedback({ ...feedbackInput("with-file"), attachments: [file] })).rejects.toThrow(
+          /attachments/,
+        );
+
+        await prisma.$executeRawUnsafe("ALTER TABLE SitepingFeedback ADD COLUMN attachments JSONB");
+        await prisma.$executeRawUnsafe("ALTER TABLE SitepingComment ADD COLUMN attachments JSONB");
+        vi.setSystemTime(Date.now() + 31_000);
+        expect(await store.canKeepAttachments?.()).toBe(true);
+        const attached = await store.createFeedback({ ...feedbackInput("after"), attachments: [file] });
+        expect(attached.attachments).toEqual([file]);
+        expect(await store.attachmentUrls?.({ kind: "feedback", id: attached.id })).toEqual([file.url]);
+        await store.deleteFeedback(created.id);
+        expect(warn).toHaveBeenCalledOnce();
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  },
+);

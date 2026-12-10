@@ -48,6 +48,7 @@ export type {
   SitepingModelName,
 } from "./schema.js";
 export { isRelationField, isScalarField, SITEPING_MODELS } from "./schema.js";
+export { createSchemaProbe, SCHEMA_PROBE_RECHECK_MS, type SchemaProbe } from "./schema-probe.js";
 export type { ScreenshotStorage } from "./screenshot-storage.js";
 export { SCREENSHOT_DELETE_CONCURRENCY, screenshotMimeType } from "./screenshot-storage.js";
 export type { CollectionStore, CollectionStoreBackend } from "./store-helpers.js";

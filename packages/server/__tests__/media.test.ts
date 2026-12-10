@@ -642,3 +642,50 @@ describe("the upload budget", () => {
     ).toThrow(/limiter/);
   });
 });
+
+describe("a database ahead of its migration", () => {
+  /** A memory store whose database "lacks" the attachments columns until `migrated` is set. */
+  function storeAwaitingMigration() {
+    const state = { migrated: false };
+    const memory = new MemoryStore();
+    const store = new Proxy(memory, {
+      get: (target, property, receiver) =>
+        property === "canKeepAttachments"
+          ? async () => state.migrated
+          : (Reflect.get(target, property, receiver) as unknown),
+    });
+    return { store, state };
+  }
+
+  it("keeps feedback working, advertises no attachments and refuses uploads with 503 — until migrated", async () => {
+    const { store, state } = storeAwaitingMigration();
+    const storage = memoryMedia();
+    const handler = createSitepingHandler({ store, media: { storage } });
+    const list = async () =>
+      (await (await handler.GET(new Request(`${ENDPOINT}?projectName=${PROJECT}`))).json()) as FeedbackResponseList;
+
+    expect((await createFeedback(handler)).status).toBe(201);
+    expect((await list()).capabilities?.attachments).toBeNull();
+    const refused = await upload(handler, PNG, "image/png");
+    expect(refused.status).toBe(503);
+    expect(await refused.json()).toEqual({ error: "Attachments are unavailable until the database is migrated" });
+    expect(storage.files.size).toBe(0);
+
+    state.migrated = true;
+    expect((await list()).capabilities?.attachments).toMatchObject({ maxPerMessage: 6 });
+    const image = await uploaded(handler, PNG, "image/png", "a.png", "after-migration");
+    expect((await createFeedback(handler, [image], "after-migration")).status).toBe(201);
+  });
+
+  it("answers 503 to a message carrying attachments uploaded before the database went back", async () => {
+    const { store, state } = storeAwaitingMigration();
+    state.migrated = true;
+    const handler = createSitepingHandler({ store, media: { storage: memoryMedia() } });
+    const image = await uploaded(handler, PNG, "image/png", "a.png", "stale");
+    state.migrated = false;
+    const created = await createFeedback(handler, [image], "stale");
+    expect(created.status).toBe(503);
+    // Without attachments, the same feedback goes through.
+    expect((await createFeedback(handler, [], "stale")).status).toBe(201);
+  });
+});
