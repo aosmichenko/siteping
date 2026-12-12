@@ -51,12 +51,15 @@ Il répond aux plages d'octets (`206 Partial Content`) : Safari ne lit une `<vid
 | `mimeTypes` | tous les types ci-dessous | Les types acceptés, un sous-ensemble de `ATTACHMENT_MIME_TYPES` |
 | `maxImageBytes` | 10 Mio | Image la plus lourde |
 | `maxVideoBytes` | 100 Mio | Vidéo la plus lourde |
+| `recording` | activé | Si les clients peuvent proposer d'enregistrer l'écran, envoyé comme une vidéo |
 | `uploadLimit` | 500 envois et 2 Gio par projet et par heure | Le [budget d'envoi](#budget-denvoi) ; `false` le désactive |
 | `sweep` | toutes les 6 heures, fichiers de plus de 24 heures | Le [nettoyage des envois orphelins](#les-envois-quaucun-message-ne-porte) ; `false` le désactive |
 
 Types : `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` et `video/quicktime` (enregistrements d'iPhone et de macOS). Le SVG n'est jamais accepté : ouvert directement, il exécute ses scripts avec l'origine qui le sert. Un message porte au plus 6 pièces jointes (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
 Le serveur garde un envoi en mémoire le temps de le vérifier et de le stocker : une vidéo de 100 Mo coûte 100 Mo de RAM pour cette requête. Les gros envois rencontrent aussi les limites de votre plateforme : le plafond de corps de requête d'une fonction serverless (4,5 Mo sur Vercel) s'applique aussi à l'envoi. Sur un bucket compatible S3, les [envois directs](#envois-directs) évitent l'un et l'autre.
+
+Sur **Vercel, Netlify ou AWS Lambda** (reconnus à leur variable `VERCEL`, `NETLIFY` ou `AWS_LAMBDA_FUNCTION_NAME`) sans envois directs, les valeurs par défaut suivent plutôt le plafond de la plateforme : `maxImageBytes` et `maxVideoBytes` passent à 4 Mio, `recording` est désactivé, et le handler le signale une fois au démarrage. Ce que vous réglez est gardé tel quel.
 
 ## Envois directs
 

@@ -23,6 +23,7 @@ export interface AttachmentCapabilities {
     maxPerMessage: number;
     maxVideoBytes: number;
     mimeTypes: AttachmentMimeType[];
+    recording?: boolean;
 }
 
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
@@ -335,6 +336,7 @@ export interface SitepingMediaOptions {
     maxImageBytes?: number | undefined;
     maxVideoBytes?: number | undefined;
     mimeTypes?: ReadonlyArray<AttachmentMimeType> | undefined;
+    recording?: boolean | undefined;
     storage: MediaStorage;
     sweep?: SitepingMediaSweepOptions | false | undefined;
     uploadLimit?: UploadLimitOptions | false | undefined;

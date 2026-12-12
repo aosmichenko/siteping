@@ -184,6 +184,21 @@ export interface SitepingMediaOptions {
   /** Largest video accepted, in bytes — 100 MiB by default. */
   maxVideoBytes?: number | undefined;
   /**
+   * Whether clients may offer to record the screen (the widget's Record
+   * button), the recording sent as a video within `maxVideoBytes`. On by
+   * default — except on a serverless platform without direct uploads, see
+   * below.
+   *
+   * **Serverless platforms** (Vercel, Netlify, AWS Lambda — recognised by
+   * the `VERCEL`, `NETLIFY` or `AWS_LAMBDA_FUNCTION_NAME` variable) cap a
+   * request body at a few megabytes. Over a storage without direct uploads
+   * (`createMediaStorage(s3, { directUpload: true })`), files go through
+   * this handler, so the defaults follow the cap: `maxImageBytes` and
+   * `maxVideoBytes` become 4 MiB and `recording` is off, and the handler
+   * says so once at startup. Options you set are kept as they are.
+   */
+  recording?: boolean | undefined;
+  /**
    * The upload budget: 500 uploads and 2 GiB per project and hour by
    * default, counted in this process. Past it, the media route answers `429`
    * with `Retry-After`. Uploads the access policy lets speak as the team

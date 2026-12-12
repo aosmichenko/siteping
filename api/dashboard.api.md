@@ -482,6 +482,7 @@ interface AttachmentCapabilities {
     maxPerMessage: number;
     maxVideoBytes: number;
     mimeTypes: AttachmentMimeType[];
+    recording?: boolean;
 }
 
 type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];

@@ -51,12 +51,15 @@ It answers byte ranges (`206 Partial Content`): Safari plays a `<video>` only fr
 | `mimeTypes` | every type below | The types accepted, a subset of `ATTACHMENT_MIME_TYPES` |
 | `maxImageBytes` | 10 MiB | Largest image |
 | `maxVideoBytes` | 100 MiB | Largest video |
+| `recording` | on | Whether clients may offer to record the screen, sent as a video |
 | `uploadLimit` | 500 uploads and 2 GiB per project and hour | The [upload budget](#upload-budget); `false` turns it off |
 | `sweep` | every 6 hours, files older than 24 hours | The [clean-up of unattached uploads](#uploads-no-message-holds); `false` turns it off |
 
 Types: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` and `video/quicktime` (iPhone and macOS recordings). SVG is never accepted: opened directly, it runs scripts with the origin that serves it. A message carries at most 6 attachments (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
 The server holds an upload in memory while it checks and stores it: a 100 MB video costs 100 MB of RAM for that request. Large uploads also meet your platform's limits: a serverless function's request body cap (4.5 MB on Vercel) applies to the upload too. Over an S3-compatible bucket, [direct uploads](#direct-uploads) avoid both.
+
+On **Vercel, Netlify or AWS Lambda** (recognised by their `VERCEL`, `NETLIFY` or `AWS_LAMBDA_FUNCTION_NAME` variable) without direct uploads, the defaults follow the platform's cap instead: `maxImageBytes` and `maxVideoBytes` become 4 MiB, `recording` is off, and the handler says so once at startup. What you set is kept as it is.
 
 ## Direct uploads
 

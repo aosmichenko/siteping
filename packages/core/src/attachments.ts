@@ -173,6 +173,11 @@ export interface AttachmentCapabilities {
    * then asks the endpoint for the attachment. Absent means no.
    */
   directUpload?: boolean;
+  /**
+   * Whether clients may offer to record the screen, sent as a video
+   * attachment within `maxVideoBytes`. Absent means no.
+   */
+  recording?: boolean;
 }
 
 /** Whether `value` is one of the attachment MIME types. */

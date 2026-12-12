@@ -19,6 +19,7 @@ import {
 import { ERROR_MESSAGES } from "./constants.js";
 import { type ResolvedMediaSweep, resolveMediaSweep } from "./media-sweep.js";
 import type { SitepingMediaOptions } from "./options.js";
+import { detectServerlessPlatform, processEnv, SERVERLESS_MAX_UPLOAD_BYTES } from "./platform.js";
 import { type ResolvedUploadLimit, resolveUploadLimit } from "./upload-limit.js";
 
 /** `SitepingMediaOptions` with every default applied, checked once at startup. */
@@ -27,6 +28,8 @@ export interface ResolvedMedia {
   mimeTypes: ReadonlyArray<AttachmentMimeType>;
   maxImageBytes: number;
   maxVideoBytes: number;
+  /** Whether clients may offer to record the screen. */
+  recording: boolean;
   /** The upload budget, `null` when turned off. */
   uploadLimit: ResolvedUploadLimit | null;
   /** The automatic sweep of unattached uploads, `null` when turned off. */
@@ -51,7 +54,11 @@ function assertByteLimit(name: string, value: number): void {
  * positive integer, or with a `mimeTypes` entry that is not an attachment
  * type (an SVG would be script-capable when opened directly).
  */
-export function resolveMedia(media: SitepingMediaOptions | undefined, store: SitepingStore): ResolvedMedia | null {
+export function resolveMedia(
+  media: SitepingMediaOptions | undefined,
+  store: SitepingStore,
+  env: Readonly<Record<string, string | undefined>> = processEnv(),
+): ResolvedMedia | null {
   if (!media) return null;
   // Uploads over a store that cannot keep them would end as files no message
   // holds (and the message's write failing): refuse to start instead.
@@ -77,8 +84,24 @@ export function resolveMedia(media: SitepingMediaOptions | undefined, store: Sit
       "[siteping] createSitepingHandler: `media.storage` must implement both `createUpload` and `inspect`, or neither.",
     );
   }
-  const maxImageBytes = media.maxImageBytes ?? DEFAULT_MAX_IMAGE_ATTACHMENT_BYTES;
-  const maxVideoBytes = media.maxVideoBytes ?? DEFAULT_MAX_VIDEO_ATTACHMENT_BYTES;
+  // Files through this handler on a platform that caps request bodies: the
+  // defaults follow the cap rather than promise what the platform refuses.
+  const platform = typeof storage.createUpload === "function" ? null : detectServerlessPlatform(env);
+  const capped = (limit: number) => (platform ? Math.min(limit, SERVERLESS_MAX_UPLOAD_BYTES) : limit);
+  const maxImageBytes = media.maxImageBytes ?? capped(DEFAULT_MAX_IMAGE_ATTACHMENT_BYTES);
+  const maxVideoBytes = media.maxVideoBytes ?? capped(DEFAULT_MAX_VIDEO_ATTACHMENT_BYTES);
+  const recording = media.recording ?? !platform;
+  if (
+    platform &&
+    (media.maxImageBytes === undefined || media.maxVideoBytes === undefined || media.recording === undefined)
+  ) {
+    console.warn(
+      `[siteping] ${platform} caps request bodies, and uploads go through the handler: attachments default to ` +
+        `${SERVERLESS_MAX_UPLOAD_BYTES / 1024 / 1024} MiB${media.recording === undefined ? " and screen recording is off" : ""}. ` +
+        "createMediaStorage(s3, { directUpload: true }) sends files straight to the bucket and lifts both; " +
+        "media.maxImageBytes, maxVideoBytes and recording set them yourself.",
+    );
+  }
   assertByteLimit("maxImageBytes", maxImageBytes);
   assertByteLimit("maxVideoBytes", maxVideoBytes);
   const accepted = [...new Set(mimeTypes.map((type) => String(type).trim().toLowerCase()))];
@@ -95,6 +118,7 @@ export function resolveMedia(media: SitepingMediaOptions | undefined, store: Sit
     mimeTypes: Object.freeze(accepted as AttachmentMimeType[]),
     maxImageBytes,
     maxVideoBytes,
+    recording,
     uploadLimit: resolveUploadLimit(media.uploadLimit),
     sweep: resolveMediaSweep(media.sweep),
   };
@@ -109,6 +133,7 @@ export function attachmentCapabilities(media: ResolvedMedia | null): AttachmentC
     maxVideoBytes: media.maxVideoBytes,
     maxPerMessage: MAX_ATTACHMENTS_PER_MESSAGE,
     ...(typeof media.storage.createUpload === "function" && { directUpload: true }),
+    ...(media.recording && { recording: true }),
   };
 }
 

@@ -432,6 +432,7 @@ describe("attachments on feedbacks and replies", () => {
       maxImageBytes: 10 * 1024 * 1024,
       maxVideoBytes: 1024,
       maxPerMessage: 6,
+      recording: true,
     });
 
     const without = createSitepingHandler({ store: new MemoryStore() });
@@ -1024,5 +1025,79 @@ describe("direct uploads — straight to the storage", () => {
     expect(() => createSitepingHandler({ store: new MemoryStore(), media: { storage: halfway } })).toThrow(
       /both `createUpload` and `inspect`/,
     );
+  });
+});
+
+describe("media on a serverless platform", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const capabilitiesOf = async (media: Parameters<typeof createSitepingHandler>[0]["media"]) => {
+    const handler = createSitepingHandler({ store: new MemoryStore(), media });
+    const listed = (await (
+      await handler.GET(new Request(`${ENDPOINT}?projectName=${PROJECT}`))
+    ).json()) as FeedbackResponseList;
+    return listed.capabilities?.attachments;
+  };
+
+  it.each([
+    ["Vercel", "VERCEL", "1"],
+    ["Netlify", "NETLIFY", "true"],
+    ["AWS Lambda", "AWS_LAMBDA_FUNCTION_NAME", "siteping-api"],
+  ])(
+    "on %s, through the handler: 4 MiB files and no recording by default, said once",
+    async (name, variable, value) => {
+      vi.stubEnv(variable, value);
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+      const attachments = await capabilitiesOf({ storage: memoryMedia() });
+      expect(attachments).toMatchObject({ maxImageBytes: 4 * 1024 * 1024, maxVideoBytes: 4 * 1024 * 1024 });
+      expect(attachments).not.toHaveProperty("recording");
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(String(warn.mock.calls[0]?.[0])).toContain(`${name} caps request bodies`);
+      expect(String(warn.mock.calls[0]?.[0])).toContain("directUpload: true");
+    },
+  );
+
+  it("refuses at the media route what the platform would have", async () => {
+    vi.stubEnv("VERCEL", "1");
+    vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage: memoryMedia() } });
+    const tooLarge = new Uint8Array(4 * 1024 * 1024 + 1);
+    tooLarge.set(MP4);
+    expect((await upload(handler, tooLarge, "video/mp4")).status).toBe(413);
+  });
+
+  it("keeps the usual defaults over direct uploads: files never cross the platform", async () => {
+    vi.stubEnv("VERCEL", "1");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const attachments = await capabilitiesOf({ storage: directMedia() });
+    expect(attachments).toMatchObject({
+      maxImageBytes: 10 * 1024 * 1024,
+      maxVideoBytes: 100 * 1024 * 1024,
+      directUpload: true,
+      recording: true,
+    });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("keeps what the options set, and says nothing when they set it all", async () => {
+    vi.stubEnv("VERCEL", "1");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const attachments = await capabilitiesOf({
+      storage: memoryMedia(),
+      maxImageBytes: 2048,
+      maxVideoBytes: 3 * 1024 * 1024,
+      recording: true,
+    });
+    expect(attachments).toMatchObject({ maxImageBytes: 2048, maxVideoBytes: 3 * 1024 * 1024, recording: true });
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it("turns recording off when asked, anywhere", async () => {
+    const attachments = await capabilitiesOf({ storage: memoryMedia(), recording: false });
+    expect(attachments).not.toHaveProperty("recording");
+    expect(attachments?.maxVideoBytes).toBe(100 * 1024 * 1024);
   });
 });

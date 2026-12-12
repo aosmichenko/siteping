@@ -146,6 +146,7 @@ const attachmentCapabilities = z.object({
   maxVideoBytes: z.number().int().positive(),
   maxPerMessage: z.number().int().positive(),
   directUpload: z.boolean().optional(),
+  recording: z.boolean().optional(),
 });
 
 // What a direct upload's `start` answers: the request to send the file with.
