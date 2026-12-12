@@ -41,8 +41,9 @@ export default [
   {
     name: "IIFE script bundle (index.global.js)",
     path: "dist/index.global.js",
-    // 145.8 → 152.7 kB with attachments (the tray, the gallery, the image re-encoder).
-    limit: "154 KB",
+    // 145.8 → 152.7 kB with attachments (the tray, the gallery, the image re-encoder);
+    // → 155.1 kB with the video fallback and location stripping (lazy chunks, inlined here).
+    limit: "156.5 KB",
     gzip: true,
   },
 ];

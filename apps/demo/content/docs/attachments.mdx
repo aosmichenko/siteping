@@ -118,7 +118,8 @@ media: {
 
 - **The feedback form** gets an **Attach** button once the server advertises attachments. Files upload as soon as they are picked (a tile per file, with its progress); Send waits for the uploads still running. Drop files on the form, or paste a screenshot into the text field. A feedback still needs its text.
 - **The reply box** of the panel's detail view and of the dashboard's drawer does the same. A reply may be files alone.
-- **Photos lose their metadata in the browser.** A JPEG, PNG or WebP is redrawn on a canvas before it is uploaded: its EXIF (a phone photo's GPS position, the device, the date) and other metadata never leave the visitor's machine, the orientation it asked for is applied, and an image over 4096 px on its longest side is scaled down. GIFs and videos are uploaded as picked: a phone video may carry its location.
+- **Photos lose their metadata in the browser.** A JPEG, PNG or WebP is redrawn on a canvas before it is uploaded: its EXIF (a phone photo's GPS position, the device, the date) and other metadata never leave the visitor's machine, the orientation it asked for is applied, and an image over 4096 px on its longest side is scaled down.
+- **Videos lose their location in the browser.** An MP4 or a QuickTime movie keeps its pixels and its size, but the boxes holding a phone's position (`©xyz`, 3GPP `loci`, Apple's `com.apple.quicktime.location.ISO6709`), make, model and software are zeroed before upload. Only the movie's index is read for that, never the whole file. GIFs and WebM carry no position and go as picked.
 - **Showing them**: images as thumbnails that enlarge in place on a click (Escape shrinks one back without closing the panel or the drawer; the name opens the original in a new tab), videos as players, under the message they came with. Only `https` URLs (or plain `http` on `localhost`) are loaded.
 - A file of a type the server does not take, or over its limit, is refused on the spot with the reason; a failed upload retries on a click on its tile. Screen readers hear each file start uploading, finish and go. The Attach button goes away once a message holds its 6 files.
 - In [`store` mode](/docs/adapters/localstorage) there is nothing to upload to: no Attach button.
@@ -151,7 +152,7 @@ Content-Type: video/mp4
 <the file's bytes>
 ```
 
-It answers `201` with the attachment, which the message with that `clientId` then sends in its `attachments`:
+The server strips the capture location from what it stores, whoever posted it, as the widget does in the browser (in place: the size stays). It answers `201` with the attachment, which the message with that `clientId` then sends in its `attachments`:
 
 ```json
 { "url": "https://media.example.com/siteping-media-3f9c….mp4", "mimeType": "video/mp4", "kind": "video", "name": "checkout.mp4", "size": 7340032 }
@@ -174,5 +175,5 @@ Servers that take attachments speak [protocol](/docs/versioning) 2.
 
 ## Limits
 
-- Files are not transcoded, and videos keep their metadata.
+- Files are not transcoded. A video the browser cannot decode (an iPhone's HEVC in Firefox, for one) shows its download link instead of a player.
 - Drafts left open longer than the sweep's `olderThanMs` lose their files to it.

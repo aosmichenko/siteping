@@ -16,6 +16,9 @@ const PNG = fixture("shot.png");
 /** A JPEG whose EXIF carries a recognizable stand-in for a phone's GPS position. */
 const PHOTO_WITH_EXIF = fixture("photo-with-exif.jpg");
 const EXIF_MARKER = "SITEPING-GPS-48.8584N-2.2945E";
+/** A QuickTime clip tagged as a phone tags it: `com.apple.quicktime.location.ISO6709`, make. */
+const VIDEO_WITH_LOCATION = fixture("clip-location.mov");
+const VIDEO_LOCATION = "+48.8584+002.2945";
 
 function projectFor(testInfo: TestInfo): string {
   return `attach-${testInfo.project.name}-${testInfo.testId}-${testInfo.repeatEachIndex}-${testInfo.retry}`;
@@ -218,6 +221,53 @@ test.describe("Attachments", () => {
       ["", ["video"]],
       ["Like this?", ["image"]],
     ]);
+  });
+
+  test("a phone video's location never leaves the browser", async ({ page, request }, testInfo) => {
+    const project = projectFor(testInfo);
+    // What the browser sends — the server strips too, so look before it does.
+    // Chromium and WebKit do not hand a Blob body to Playwright: keep it here.
+    await page.addInitScript(() => {
+      const sent: Blob[] = [];
+      (window as unknown as { __sentBlobs: Blob[] }).__sentBlobs = sent;
+      const send = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.send = function (body) {
+        if (body instanceof Blob) sent.push(body);
+        return send.call(this, body);
+      };
+    });
+    await openWidgetPage(page, project);
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="annotate"]');
+    await page.waitForFunction(() => !!document.querySelector("div[style*='crosshair']"));
+    const box = await page.locator("#target-element").boundingBox();
+    if (!box) throw new Error("#target-element has no box");
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 210, box.y + 50, { steps: 5 });
+    await page.mouse.up();
+    await page.fill("textarea", "Filmed on my phone");
+    const answered = page.waitForResponse(
+      (r) => r.url().startsWith(API) && r.request().headers()["content-type"] === "video/quicktime",
+    );
+    await page.locator('input[type="file"]').setInputFiles(VIDEO_WITH_LOCATION);
+    expect((await answered).status()).toBe(201);
+    const attachment = (await (await answered).json()) as MediaAttachment;
+
+    const { readFileSync } = await import("node:fs");
+    const original = readFileSync(VIDEO_WITH_LOCATION);
+    expect(original.includes(Buffer.from(VIDEO_LOCATION))).toBe(true);
+    const body = Buffer.from(
+      await page.evaluate(async () => {
+        const [blob] = (window as unknown as { __sentBlobs: Blob[] }).__sentBlobs;
+        return blob ? Array.from(new Uint8Array(await blob.arrayBuffer())) : [];
+      }),
+    );
+    expect(body.length).toBe(original.length);
+    expect(body.includes(Buffer.from(VIDEO_LOCATION))).toBe(false);
+    expect(body.includes(Buffer.from("SitePingPhone"))).toBe(false);
+    const stored = await (await request.get(attachment.url)).body();
+    expect(stored.includes(Buffer.from(VIDEO_LOCATION))).toBe(false);
   });
 
   test("a video the browser cannot play offers its file instead, in the panel and in the inbox", async ({

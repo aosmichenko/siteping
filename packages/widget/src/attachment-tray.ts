@@ -20,7 +20,6 @@ import {
   formatByteSize,
   type MediaAttachment,
 } from "@siteping/core/attachments";
-import { reencodeImage } from "@siteping/core/reencode-image";
 import { el, focusRing, parseSvg, setText } from "./dom-utils.js";
 import { type TFunction, tWithParams } from "./i18n/index.js";
 import { ICON_CLOSE } from "./icons.js";
@@ -280,18 +279,23 @@ export function createAttachmentTray({
     changed();
     const { signal } = item.controller;
     announce(`${item.name} — ${t("attachments.uploading")}`);
-    // A still image is redrawn first: its EXIF (a phone photo's GPS position)
-    // and other metadata never leave the browser.
-    reencodeImage(item.file, mimeType)
+    // Cleaned first: a photo's EXIF (its GPS position), a phone video's
+    // location and the like never leave the browser.
+    // Loaded with the first file: most visitors attach nothing.
+    import("@siteping/core/strip-metadata")
+      .then(({ cleanAttachmentFile }) => cleanAttachmentFile(item.file, mimeType))
       .then((clean) =>
-        source.upload(clean ? new File([clean.blob], item.file.name, { type: clean.mimeType }) : item.file, {
-          mimeType: clean?.mimeType ?? mimeType,
-          clientId: clientId(),
-          signal,
-          onProgress: (fraction) => {
-            item.bar.style.width = `${Math.round(Math.min(1, fraction) * 100)}%`;
+        source.upload(
+          clean.blob === item.file ? item.file : new File([clean.blob], item.file.name, { type: clean.mimeType }),
+          {
+            mimeType: clean.mimeType,
+            clientId: clientId(),
+            signal,
+            onProgress: (fraction) => {
+              item.bar.style.width = `${Math.round(Math.min(1, fraction) * 100)}%`;
+            },
           },
-        }),
+        ),
       )
       .then((attachment) => {
         if (signal.aborted) return;

@@ -118,7 +118,8 @@ media: {
 
 - **Le formulaire de feedback** gagne un bouton **Joindre** dès que le serveur annonce les pièces jointes. Les fichiers partent dès qu'ils sont choisis (une vignette par fichier, avec sa progression) ; Envoyer attend les envois encore en cours. Déposez des fichiers sur le formulaire, ou collez une capture dans le champ de texte. Un feedback a toujours besoin de son texte.
 - **La zone de réponse** de la vue de détail du panneau et du tiroir du tableau de bord fait de même. Une réponse peut n'être que des fichiers.
-- **Les photos perdent leurs métadonnées dans le navigateur.** Un JPEG, un PNG ou un WebP est redessiné sur un canevas avant d'être envoyé : ses EXIF (la position GPS d'une photo de téléphone, l'appareil, la date) et ses autres métadonnées ne quittent jamais la machine du visiteur, l'orientation demandée est appliquée, et une image de plus de 4096 px sur son plus grand côté est réduite. Les GIF et les vidéos partent tels quels : une vidéo de téléphone peut porter sa position.
+- **Les photos perdent leurs métadonnées dans le navigateur.** Un JPEG, un PNG ou un WebP est redessiné sur un canevas avant d'être envoyé : ses EXIF (la position GPS d'une photo de téléphone, l'appareil, la date) et ses autres métadonnées ne quittent jamais la machine du visiteur, l'orientation demandée est appliquée, et une image de plus de 4096 px sur son plus grand côté est réduite.
+- **Les vidéos perdent leur position dans le navigateur.** Un MP4 ou un film QuickTime garde ses images et sa taille, mais les boîtes qui portent la position d'un téléphone (`©xyz`, `loci` 3GPP, `com.apple.quicktime.location.ISO6709` d'Apple), sa marque, son modèle et son logiciel sont mises à zéro avant l'envoi. Seul l'index du film est lu pour cela, jamais le fichier entier. Les GIF et les WebM ne portent pas de position et partent tels quels.
 - **Leur affichage** : les images en vignettes qui s'agrandissent sur place au clic (Échap en réduit une sans fermer le panneau ni le tiroir ; le nom ouvre l'original dans un nouvel onglet), les vidéos en lecteurs, sous le message qu'elles accompagnent. Seules les URL `https` (ou `http` sur `localhost`) sont chargées.
 - Un fichier d'un type que le serveur ne prend pas, ou au-delà de sa limite, est refusé sur-le-champ avec la raison ; un envoi échoué se relance d'un clic sur sa vignette. Les lecteurs d'écran entendent chaque fichier commencer à partir, arriver et s'en aller. Le bouton Joindre disparaît quand un message porte ses 6 fichiers.
 - En [mode `store`](/fr/docs/adapters/localstorage), il n'y a nulle part où envoyer : pas de bouton Joindre.
@@ -151,7 +152,7 @@ Content-Type: video/mp4
 <les octets du fichier>
 ```
 
-Il répond `201` avec la pièce jointe, que le message portant ce `clientId` envoie ensuite dans ses `attachments` :
+Le serveur retire la position de prise de vue de ce qu'il stocke, quel que soit l'expéditeur, comme le widget le fait dans le navigateur (sur place : la taille ne change pas). Il répond `201` avec la pièce jointe, que le message portant ce `clientId` envoie ensuite dans ses `attachments` :
 
 ```json
 { "url": "https://media.example.com/siteping-media-3f9c….mp4", "mimeType": "video/mp4", "kind": "video", "name": "checkout.mp4", "size": 7340032 }
@@ -174,5 +175,5 @@ Les serveurs qui prennent des pièces jointes parlent le [protocole](/fr/docs/ve
 
 ## Limites
 
-- Les fichiers ne sont pas transcodés, et les vidéos gardent leurs métadonnées.
+- Les fichiers ne sont pas transcodés. Une vidéo que le navigateur ne sait pas décoder (le HEVC d'un iPhone dans Firefox, par exemple) affiche son lien de téléchargement au lieu d'un lecteur.
 - Les brouillons restés ouverts plus longtemps que le `olderThanMs` du nettoyage y perdent leurs fichiers.

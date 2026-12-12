@@ -19,6 +19,10 @@
       "types": "./dist/reencode-image.d.ts",
       "default": "./src/reencode-image.ts"
     },
+    "./strip-metadata": {
+      "types": "./dist/strip-metadata.d.ts",
+      "default": "./src/strip-metadata.ts"
+    },
     "./testing": {
       "default": "./src/testing.ts"
     }

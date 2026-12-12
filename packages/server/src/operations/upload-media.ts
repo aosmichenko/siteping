@@ -1,5 +1,6 @@
 import type { MediaAttachment, SitepingStore } from "@siteping/core";
 import { attachmentKindOf, matchesMediaSignature, toAttachmentMimeType } from "@siteping/core/attachments";
+import { stripMetadata } from "@siteping/core/strip-metadata";
 import { ERROR_MESSAGES } from "../constants.js";
 import { attachmentsReady, maxBytesFor, type ResolvedMedia } from "../media.js";
 import type { MediaSweeper } from "../media-sweep.js";
@@ -28,7 +29,8 @@ function readUploadQuery(request: Request): Record<string, string> {
  * `POST` whose body is an image or a video — store it and answer the
  * attachment a feedback or a reply then carries. Checked before anything is
  * stored: an accepted type, the file's first bytes matching it, a size within
- * the limit of its kind, and the access policy's word (`uploadMedia`).
+ * the limit of its kind, and the access policy's word (`uploadMedia`). Stored
+ * without its capture location (see `stripMetadata`).
  */
 export function uploadMediaOperation<Principal>({
   store,
@@ -77,6 +79,9 @@ export function uploadMediaOperation<Principal>({
       if (!matchesMediaSignature(bytes, mimeType)) {
         return pipeline.error(scope, 415, ERROR_MESSAGES.attachmentSignatureMismatch);
       }
+      // The widget cleans files before they leave the browser; anything else
+      // posting here may not have. In place: the size stays.
+      stripMetadata(bytes, mimeType);
 
       const { url } = await media.storage.upload(bytes, { mimeType, projectName, clientId });
       const attachment: MediaAttachment = {

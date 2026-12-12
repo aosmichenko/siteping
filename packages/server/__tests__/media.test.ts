@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { MemoryStore } from "@siteping/adapter-memory";
 import type {
   CommentResponse,
@@ -152,6 +153,31 @@ describe("media route — POST with a file body", () => {
         clientId: "c-1",
         storedAt: expect.any(Date),
       });
+    }
+  });
+
+  it("stores a photo without its GPS position and a video without its location, at their size", async () => {
+    const storage = memoryMedia();
+    const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage } });
+    const fixture = (name: string) =>
+      new Uint8Array(readFileSync(new URL(`../../core/__tests__/fixtures/metadata/${name}`, import.meta.url)));
+    const marker = (bytes: Uint8Array, text: string) => Buffer.from(bytes).includes(Buffer.from(text));
+    const cases: Array<[string, string, string]> = [
+      ["photo.jpg", "image/jpeg", "GPSLatitude"],
+      ["photo.png", "image/png", "GPSLatitude"],
+      ["photo.webp", "image/webp", "GPSLatitude"],
+      ["clip-location.mov", "video/quicktime", "48.8584"],
+      ["clip-location.mp4", "video/mp4", "loci"],
+    ];
+    for (const [name, mimeType, location] of cases) {
+      const original = fixture(name);
+      expect(marker(original, location)).toBe(true);
+      const attachment = await uploaded(handler, original, mimeType, name, "c-strip");
+      const stored = storage.files.get(attachment.url)?.bytes;
+      if (!stored) throw new Error(`${name} not stored`);
+      expect(marker(stored, location)).toBe(false);
+      expect(stored.byteLength).toBe(original.byteLength);
+      expect(attachment.size).toBe(original.byteLength);
     }
   });
 

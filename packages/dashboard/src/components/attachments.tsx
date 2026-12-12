@@ -5,7 +5,6 @@ import {
   formatByteSize,
   isSafeAttachmentUrl,
 } from "@siteping/core/attachments";
-import { reencodeImage } from "@siteping/core/reencode-image";
 import type { ClipboardEvent, DragEvent, ReactElement } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { tWithParams } from "../i18n/index.js";
@@ -174,15 +173,23 @@ export function useAttachmentPicker(
       const controller = new AbortController();
       patch(picked.key, { state: "uploading", progress: 0, controller });
       setStatus(`${picked.file.name} — ${t("attachments.uploading")}`);
-      // A still image is redrawn first: its EXIF (GPS position…) never leaves the browser.
-      reencodeImage(picked.file, picked.mimeType)
+      // Cleaned first: a photo's EXIF (its GPS position), a phone video's
+      // location and the like never leave the browser.
+      // Loaded with the first file: most replies attach nothing.
+      import("@siteping/core/strip-metadata")
+        .then(({ cleanAttachmentFile }) => cleanAttachmentFile(picked.file, picked.mimeType))
         .then((clean) =>
-          upload(clean ? new File([clean.blob], picked.file.name, { type: clean.mimeType }) : picked.file, {
-            mimeType: clean?.mimeType ?? picked.mimeType,
-            clientId: clientId(),
-            signal: controller.signal,
-            onProgress: (progress) => patch(picked.key, { progress }),
-          }),
+          upload(
+            clean.blob === picked.file
+              ? picked.file
+              : new File([clean.blob], picked.file.name, { type: clean.mimeType }),
+            {
+              mimeType: clean.mimeType,
+              clientId: clientId(),
+              signal: controller.signal,
+              onProgress: (progress) => patch(picked.key, { progress }),
+            },
+          ),
         )
         .then((attachment) => {
           if (controller.signal.aborted) return;
