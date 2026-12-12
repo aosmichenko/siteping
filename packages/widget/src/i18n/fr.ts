@@ -183,6 +183,13 @@ export const fr: Translations = {
   "attachments.unplayable": "Cette vidéo ne peut pas être lue ici.",
   "attachments.download": "Télécharger {name}",
   "attachments.downloadShort": "Télécharger",
+  "attachments.record": "Enregistrer",
+  "attachments.recordAria": "Enregistrer l'écran en vidéo",
+  "attachments.recordStop": "Arrêter l'enregistrement",
+  "attachments.recordStopShort": "Arrêter",
+  "attachments.recording": "Enregistrement de l'écran. Appuyez de nouveau sur le bouton pour arrêter.",
+  "attachments.recordFailed": "L'écran n'a pas pu être enregistré.",
+  "attachments.recordLimit": "L'enregistrement a atteint sa limite et s'est arrêté.",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Raccourcis clavier",

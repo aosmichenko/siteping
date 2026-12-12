@@ -184,6 +184,13 @@ export const es: Translations = {
   "attachments.unplayable": "Este vídeo no se puede reproducir aquí.",
   "attachments.download": "Descargar {name}",
   "attachments.downloadShort": "Descargar",
+  "attachments.record": "Grabar",
+  "attachments.recordAria": "Grabar la pantalla en vídeo",
+  "attachments.recordStop": "Detener la grabación",
+  "attachments.recordStopShort": "Detener",
+  "attachments.recording": "Grabando la pantalla. Vuelve a pulsar el botón para detener.",
+  "attachments.recordFailed": "No se pudo grabar la pantalla.",
+  "attachments.recordLimit": "La grabación llegó a su límite y se detuvo.",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Atajos de teclado",

@@ -177,6 +177,7 @@ export function buildThread(
   if (tray) {
     trayHost.appendChild(tray.element);
     actions.appendChild(tray.button);
+    if (tray.recordButton) actions.appendChild(tray.recordButton);
     tray.bindDropTarget(input);
   }
   actions.appendChild(send);

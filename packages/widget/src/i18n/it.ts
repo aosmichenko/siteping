@@ -185,6 +185,13 @@ export const it: Translations = {
   "attachments.unplayable": "Questo video non può essere riprodotto qui.",
   "attachments.download": "Scarica {name}",
   "attachments.downloadShort": "Scarica",
+  "attachments.record": "Registra",
+  "attachments.recordAria": "Registra lo schermo in un video",
+  "attachments.recordStop": "Interrompi la registrazione",
+  "attachments.recordStopShort": "Interrompi",
+  "attachments.recording": "Registrazione dello schermo. Premi di nuovo il pulsante per interrompere.",
+  "attachments.recordFailed": "Non è stato possibile registrare lo schermo.",
+  "attachments.recordLimit": "La registrazione ha raggiunto il limite e si è interrotta.",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Scorciatoie da tastiera",

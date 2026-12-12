@@ -184,6 +184,13 @@ export const pt: Translations = {
   "attachments.unplayable": "Este vídeo não pode ser reproduzido aqui.",
   "attachments.download": "Baixar {name}",
   "attachments.downloadShort": "Baixar",
+  "attachments.record": "Gravar",
+  "attachments.recordAria": "Gravar a tela em vídeo",
+  "attachments.recordStop": "Parar a gravação",
+  "attachments.recordStopShort": "Parar",
+  "attachments.recording": "Gravando a tela. Pressione o botão de novo para parar.",
+  "attachments.recordFailed": "Não foi possível gravar a tela.",
+  "attachments.recordLimit": "A gravação atingiu o limite e parou.",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Atalhos de teclado",

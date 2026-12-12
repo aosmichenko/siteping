@@ -234,6 +234,11 @@ export interface Translations {
     "annotator.touchInstruction": string;
     "attachments.download": string;
     "attachments.downloadShort": string;
+    "attachments.recordAria": string;
+    "attachments.recordFailed": string;
+    "attachments.recordLimit": string;
+    "attachments.recordStop": string;
+    "attachments.recording": string;
     "badge.count": string;
     "bulk.aria": string;
     "bulk.delete": string;
@@ -381,7 +386,9 @@ export interface Translations {
     "attachments.tooMany": string;
     "attachments.unplayable": string;
     "attachments.remove": string;
+    "attachments.record": string;
     "attachments.add": string;
+    "attachments.recordStopShort": string;
 }
 
 export function initSiteping(config: SitepingConfig): SitepingInstance;

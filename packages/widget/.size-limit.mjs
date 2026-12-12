@@ -34,16 +34,18 @@ export default [
   {
     name: "Locale dictionaries, all eight summed (lazy)",
     path: lazyLoad(dir, "dist/index.js", /^(de|es|fr|it|ja|ko|pt|ru)-/),
-    // 17.0 → 19.0 kB: 14 attachment strings per locale.
-    limit: "20 KB",
+    // 17.0 → 19.0 kB: 14 attachment strings per locale; → 20.3 kB with the
+    // video fallback's and the Record button's 9.
+    limit: "21.5 KB",
     gzip: true,
   },
   {
     name: "IIFE script bundle (index.global.js)",
     path: "dist/index.global.js",
     // 145.8 → 152.7 kB with attachments (the tray, the gallery, the image re-encoder);
-    // → 155.1 kB with the video fallback and location stripping (lazy chunks, inlined here).
-    limit: "156.5 KB",
+    // → 155.1 kB with the video fallback and location stripping (lazy chunks, inlined here);
+    // → 158.1 kB with direct uploads and the screen recorder.
+    limit: "159.5 KB",
     gzip: true,
   },
 ];

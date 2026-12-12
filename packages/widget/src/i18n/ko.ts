@@ -183,6 +183,13 @@ export const ko: Translations = {
   "attachments.unplayable": "이 동영상은 여기에서 재생할 수 없습니다.",
   "attachments.download": "{name} 다운로드",
   "attachments.downloadShort": "다운로드",
+  "attachments.record": "녹화",
+  "attachments.recordAria": "화면을 동영상으로 녹화",
+  "attachments.recordStop": "녹화 중지",
+  "attachments.recordStopShort": "중지",
+  "attachments.recording": "화면을 녹화하는 중입니다. 버튼을 다시 누르면 중지됩니다.",
+  "attachments.recordFailed": "화면을 녹화하지 못했습니다.",
+  "attachments.recordLimit": "녹화가 한도에 도달해 중지되었습니다.",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "키보드 단축키",

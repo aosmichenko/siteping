@@ -47,9 +47,15 @@ export interface AttachmentTray {
   readonly element: HTMLElement;
   /** The Attach button — place it in the composer's button row. */
   readonly button: HTMLButtonElement;
+  /**
+   * The Record button — place it right after `button` — or `null` when the
+   * server takes no recording (`capabilities.recording`) or this browser
+   * cannot record the screen (phones).
+   */
+  readonly recordButton: HTMLButtonElement | null;
   /** The uploaded attachments, in the order they were picked. */
   attachments(): MediaAttachment[];
-  /** Whether an upload is still running: Send waits for it. */
+  /** Whether an upload, or a screen recording, is still running: Send waits for it. */
   busy(): boolean;
   /** Pick files: each one is checked, then uploads. */
   addFiles(files: Iterable<File>): void;
@@ -70,6 +76,41 @@ const NAME_MAX = 200;
 
 const ICON_PAPERCLIP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
 const ICON_PLAY = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>`;
+const ICON_RECORD = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg>`;
+/** Red of the dot while recording — the universal "on air" colour, whatever the theme. */
+const RECORDING_RED = "#e5484d";
+
+/**
+ * Whether this browser can record the screen: desktop browsers can, phones'
+ * cannot. Checked here so the recorder itself loads on the first click only.
+ */
+function canRecordScreen(): boolean {
+  return (
+    typeof navigator !== "undefined" &&
+    typeof navigator.mediaDevices?.getDisplayMedia === "function" &&
+    typeof MediaRecorder === "function"
+  );
+}
+
+/**
+ * What the Record button asks `getDisplayMedia` for: this tab offered first
+ * (the page the feedback is about), no sound. Kept here, not in the
+ * recorder, which loads after the click. Members a browser does not know
+ * are ignored.
+ */
+const DISPLAY_MEDIA_REQUEST = {
+  video: { frameRate: { ideal: 30, max: 30 } },
+  audio: false,
+  preferCurrentTab: true,
+  selfBrowserSurface: "include",
+  surfaceSwitching: "exclude",
+} as DisplayMediaStreamOptions;
+
+/** `1:05` */
+function formatElapsed(ms: number): string {
+  const seconds = Math.floor(ms / 1000);
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+}
 
 type ItemState = "uploading" | "done" | "error";
 
@@ -160,12 +201,130 @@ export function createAttachmentTray({
   });
   focusRing(button, colors.accent);
 
+  // Record the screen: the recording joins the files like a picked video.
+  const recordable =
+    capabilities.recording === true &&
+    capabilities.mimeTypes.some((type) => type === "video/mp4" || type === "video/webm") &&
+    canRecordScreen();
+  let recording: { stop(): void; cancel(): void } | null = null;
+  let recordingStarts = false;
+  let recordingElapsed = 0;
+  let recordButton: HTMLButtonElement | null = null;
+  const recordIcon = parseSvg(ICON_RECORD);
+  const recordLabel = document.createElement("span");
+  // The running time, beside the button while it records: seen, not read
+  // out every second, and outside the button so its name holds all it shows
+  // (WCAG 2.5.3: "Stop" in "Stop recording").
+  const recordTime = document.createElement("span");
+  recordTime.setAttribute("aria-hidden", "true");
+  if (recordable) {
+    recordButton = document.createElement("button");
+    recordButton.type = "button";
+    recordButton.style.cssText = button.style.cssText;
+    // It, not Attach, pushes the rest of the row aside.
+    button.style.marginRight = "0";
+    recordIcon.style.cssText = "width:16px;height:16px;flex-shrink:0;";
+    recordTime.style.cssText = `font:500 13px/1 inherit;font-variant-numeric:tabular-nums;color:${colors.textSecondary};`;
+    recordButton.append(recordIcon, recordLabel);
+    const recordHost = recordButton;
+    recordButton.addEventListener("click", () => {
+      if (disabled || recordingStarts) return;
+      if (recording) {
+        recording.stop();
+        return;
+      }
+      // In the click itself: Safari (and Chrome) let a page ask for the
+      // screen only from a user gesture, which any await before it would end.
+      let shared: Promise<MediaStream>;
+      try {
+        shared = navigator.mediaDevices.getDisplayMedia(DISPLAY_MEDIA_REQUEST);
+      } catch (error) {
+        shared = Promise.reject(error);
+      }
+      void startRecording(shared);
+    });
+    recordButton.addEventListener("mouseenter", () => {
+      if (!disabled) recordHost.style.background = colors.surface.fill;
+    });
+    recordButton.addEventListener("mouseleave", () => {
+      recordHost.style.background = "transparent";
+    });
+    focusRing(recordButton, colors.accent);
+  }
+
+  const paintRecordButton = (): void => {
+    if (!recordButton) return;
+    const on = recording !== null;
+    recordIcon.style.color = on ? RECORDING_RED : "";
+    // The visible word is in the accessible name (WCAG 2.5.3): Stop / Stop recording.
+    setText(recordLabel, on ? t("attachments.recordStopShort") : t("attachments.record"));
+    setText(recordTime, formatElapsed(recordingElapsed));
+    if (on && !recordTime.isConnected) {
+      recordButton.after(recordTime);
+      // The time, not the button, now pushes the rest of the row aside.
+      recordTime.style.marginRight = recordButton.style.marginRight;
+      recordButton.style.marginRight = "0";
+    } else if (!on && recordTime.isConnected) {
+      recordButton.style.marginRight = recordTime.style.marginRight;
+      recordTime.remove();
+    }
+    const label = on ? t("attachments.recordStop") : t("attachments.recordAria");
+    recordButton.setAttribute("aria-label", label);
+    recordButton.title = label;
+    recordButton.setAttribute("aria-pressed", String(on));
+  };
+
+  const startRecording = async (shared: Promise<MediaStream>): Promise<void> => {
+    recordingStarts = true;
+    setText(message, "");
+    changed();
+    try {
+      const stream = await shared;
+      let recorder: typeof import("./screen-recorder.js");
+      try {
+        recorder = await import("./screen-recorder.js");
+      } catch (error) {
+        for (const track of stream.getTracks()) track.stop();
+        throw error;
+      }
+      recordingElapsed = 0;
+      recording = recorder.recordScreen(stream, {
+        accepted: capabilities.mimeTypes,
+        maxBytes: capabilities.maxVideoBytes,
+        onTick: (elapsed) => {
+          recordingElapsed = elapsed;
+          paintRecordButton();
+        },
+        onFinish: (file, end) => {
+          recording = null;
+          paintRecordButton();
+          if (end === "limit") setText(message, t("attachments.recordLimit"));
+          if (file) addFiles([file]);
+          else changed();
+        },
+      });
+      announce(t("attachments.recording"));
+    } catch (error) {
+      // The visitor closing the browser's picker is no failure.
+      if (!(error instanceof DOMException && error.name === "NotAllowedError")) {
+        console.warn("[siteping] Screen recording failed:", error);
+        setText(message, t("attachments.recordFailed"));
+      }
+    } finally {
+      recordingStarts = false;
+      paintRecordButton();
+      changed();
+    }
+  };
+
   const changed = (): void => {
     const shown = items.length > 0 || !!message.textContent;
     element.style.marginTop = shown ? "8px" : "0";
     tiles.style.display = items.length > 0 ? "flex" : "none";
     // A message carries so many files: past it, nothing more to pick.
-    button.style.display = items.length >= capabilities.maxPerMessage ? "none" : "inline-flex";
+    const full = items.length >= capabilities.maxPerMessage;
+    button.style.display = full ? "none" : "inline-flex";
+    if (recordButton) recordButton.style.display = full && !recording ? "none" : "inline-flex";
     for (const listener of listeners) listener();
   };
   const announce = (text: string): void => setText(status, text);
@@ -181,6 +340,7 @@ export function createAttachmentTray({
     button.title = t("attachments.addAria");
     tiles.setAttribute("aria-label", t("attachments.label"));
     for (const item of items) labelItem(item);
+    paintRecordButton();
   };
 
   const labelItem = (item: TrayItem): void => {
@@ -363,8 +523,9 @@ export function createAttachmentTray({
   return {
     element,
     button,
+    recordButton,
     attachments: () => items.flatMap((item) => (item.state === "done" && item.attachment ? [item.attachment] : [])),
-    busy: () => items.some((item) => item.state === "uploading"),
+    busy: () => recording !== null || recordingStarts || items.some((item) => item.state === "uploading"),
     addFiles,
     bindDropTarget(target) {
       const onDragOver = (event: DragEvent): void => {
@@ -399,9 +560,18 @@ export function createAttachmentTray({
       button.disabled = next;
       button.style.opacity = next ? "0.5" : "1";
       button.style.cursor = next ? "not-allowed" : "pointer";
+      if (recordButton) {
+        recordButton.disabled = next;
+        recordButton.style.opacity = next ? "0.5" : "1";
+        recordButton.style.cursor = next ? "not-allowed" : "pointer";
+      }
       for (const item of items) item.remove.style.display = next ? "none" : "flex";
     },
     clear() {
+      // A recording still running is dropped with the draft.
+      recording?.cancel();
+      recording = null;
+      paintRecordButton();
       for (const item of [...items]) removeItem(item, false);
       setText(message, "");
       changed();

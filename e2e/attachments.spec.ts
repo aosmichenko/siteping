@@ -1,4 +1,5 @@
 import { fileURLToPath } from "node:url";
+import AxeBuilder from "@axe-core/playwright";
 import { type APIRequestContext, expect, type Page, type TestInfo, test } from "@playwright/test";
 import type { FeedbackResponse, FeedbackResponseList, MediaAttachment } from "../packages/core/src/index.js";
 
@@ -304,6 +305,116 @@ test.describe("Attachments", () => {
       return ((await res.json()) as FeedbackResponseList).feedbacks;
     })();
     expect(stored?.comments?.[0]?.attachments?.[0]?.url.startsWith(BUCKET)).toBe(true);
+  });
+
+  test("a visitor records the screen: the recording uploads as a video and plays in the panel", async ({
+    page,
+    browserName,
+  }, testInfo) => {
+    const project = projectFor(testInfo);
+    // Headless WebKit shares a mock screen for real — and enforces Safari's
+    // rule that a page asks for it from within the click. Chromium's and
+    // Firefox's pickers cannot be driven: what they would share is an
+    // animated canvas. MediaRecorder, the upload and playback are real.
+    if (browserName !== "webkit") {
+      await page.addInitScript(() => {
+        navigator.mediaDevices.getDisplayMedia = async () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = 320;
+          canvas.height = 240;
+          const context = canvas.getContext("2d");
+          let frame = 0;
+          setInterval(() => {
+            if (!context) return;
+            frame += 12;
+            context.fillStyle = `hsl(${frame % 360} 80% 50%)`;
+            context.fillRect(0, 0, 320, 240);
+          }, 33);
+          return canvas.captureStream(30);
+        };
+      });
+    }
+    await openWidgetPage(page, project);
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="annotate"]');
+    await page.waitForFunction(() => !!document.querySelector("div[style*='crosshair']"));
+    const box = await page.locator("#target-element").boundingBox();
+    if (!box) throw new Error("#target-element has no box");
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 210, box.y + 50, { steps: 5 });
+    await page.mouse.up();
+    await page.click("button[data-type='bug']");
+    await page.fill("textarea", "Watch the menu flicker");
+
+    // Serious and critical WCAG 2.1 A/AA findings on the form, Record and Stop included.
+    const formViolations = async () => {
+      // Every finite animation ended first, as a11y.spec.ts does: mid fade-in
+      // (Send turning enabled), axe samples colours lighter than they rest.
+      await page.evaluate(() =>
+        Promise.all(
+          document
+            .getAnimations()
+            .filter((animation) => animation.effect?.getTiming().iterations !== Number.POSITIVE_INFINITY)
+            .map((animation) => animation.finished.catch(() => undefined)),
+        ),
+      );
+      const { violations } = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"])
+        .include('[data-siteping-ignore="true"]')
+        .analyze();
+      return violations
+        .filter((v) => v.impact === "serious" || v.impact === "critical")
+        .map((v) => ({ rule: v.id, targets: v.nodes.map((n) => `${n.target.join(",")} ${n.html}`) }));
+    };
+    const record = page.getByRole("button", { name: "Record the screen as a video" });
+    await expect(record).toBeVisible();
+    expect(await formViolations()).toEqual([]);
+    await record.click();
+    const stop = page.getByRole("button", { name: "Stop recording" });
+    await expect(stop).toBeVisible();
+    await expect(stop).toHaveAttribute("aria-pressed", "true");
+    expect(await formViolations()).toEqual([]);
+    // Send waits while the recording runs.
+    await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+    await expect(stop).toHaveText("Stop");
+    // The running time, beside the button.
+    await expect(page.locator('button[aria-label="Stop recording"] + span')).toHaveText("0:02", { timeout: 10_000 });
+    const uploaded = page.waitForResponse(
+      (r) => r.url().startsWith(API) && r.request().headers()["content-type"]?.startsWith("video/") === true,
+    );
+    await stop.click();
+    expect((await uploaded).status()).toBe(201);
+    await expect(page.getByRole("button", { name: "Record the screen as a video" })).toBeVisible();
+
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await expect(send).toBeEnabled({ timeout: 10_000 });
+    const posted = page.waitForResponse(
+      (r) =>
+        r.url() === API &&
+        r.request().method() === "POST" &&
+        r.request().postData()?.includes('"annotations"') === true,
+    );
+    await send.click();
+    const created = (await (await posted).json()) as FeedbackResponse;
+    const [recording] = created.attachments ?? [];
+    expect(recording?.kind).toBe("video");
+    expect(recording?.name).toMatch(/^screen-recording-\d{4}-\d{2}-\d{2}-\d{4}\.(mp4|webm)$/);
+    expect(["video/mp4", "video/webm"]).toContain(recording?.mimeType);
+    expect(recording?.size).toBeGreaterThan(1000);
+
+    // It plays — with its length known, so it can be sought.
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="chat"]');
+    await clickInShadow(page, ".sp-card");
+    await expect.poll(() => videoLoaded(page, ".sp-detail .sp-attachment-video", true), { timeout: 10_000 }).toBe(true);
+    const duration = await page.evaluate(
+      () =>
+        document
+          .querySelector("siteping-widget")
+          ?.shadowRoot?.querySelector<HTMLVideoElement>(".sp-detail .sp-attachment-video")?.duration,
+    );
+    expect(Number.isFinite(duration)).toBe(true);
   });
 
   test("a phone video's location never leaves the browser", async ({ page, request }, testInfo) => {

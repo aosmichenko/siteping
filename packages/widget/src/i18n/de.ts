@@ -184,6 +184,13 @@ export const de: Translations = {
   "attachments.unplayable": "Dieses Video kann hier nicht abgespielt werden.",
   "attachments.download": "{name} herunterladen",
   "attachments.downloadShort": "Herunterladen",
+  "attachments.record": "Aufnehmen",
+  "attachments.recordAria": "Bildschirm als Video aufnehmen",
+  "attachments.recordStop": "Aufnahme beenden",
+  "attachments.recordStopShort": "Beenden",
+  "attachments.recording": "Der Bildschirm wird aufgenommen. Erneut drücken zum Beenden.",
+  "attachments.recordFailed": "Der Bildschirm konnte nicht aufgenommen werden.",
+  "attachments.recordLimit": "Die Aufnahme hat ihr Limit erreicht und wurde beendet.",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Tastenkürzel",

@@ -183,6 +183,13 @@ export const ja: Translations = {
   "attachments.unplayable": "この動画はここでは再生できません。",
   "attachments.download": "{name} をダウンロード",
   "attachments.downloadShort": "ダウンロード",
+  "attachments.record": "録画",
+  "attachments.recordAria": "画面を動画として録画",
+  "attachments.recordStop": "録画を停止",
+  "attachments.recordStopShort": "停止",
+  "attachments.recording": "画面を録画中です。もう一度押すと停止します。",
+  "attachments.recordFailed": "画面を録画できませんでした。",
+  "attachments.recordLimit": "録画が上限に達したため停止しました。",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "キーボードショートカット",

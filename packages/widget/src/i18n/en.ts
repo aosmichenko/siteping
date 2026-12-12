@@ -183,6 +183,13 @@ export const en: Translations = {
   "attachments.unplayable": "This video can't be played here.",
   "attachments.download": "Download {name}",
   "attachments.downloadShort": "Download",
+  "attachments.record": "Record",
+  "attachments.recordAria": "Record the screen as a video",
+  "attachments.recordStop": "Stop recording",
+  "attachments.recordStopShort": "Stop",
+  "attachments.recording": "Recording the screen. Press the button again to stop.",
+  "attachments.recordFailed": "The screen could not be recorded.",
+  "attachments.recordLimit": "The recording reached its limit and stopped.",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Keyboard shortcuts",

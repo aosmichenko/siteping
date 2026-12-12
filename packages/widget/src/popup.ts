@@ -356,6 +356,7 @@ export class Popup {
     this.tray = tray;
     this.root.insertBefore(tray.element, this.btnRow);
     this.btnRow.insertBefore(tray.button, this.btnRow.firstChild);
+    if (tray.recordButton) tray.button.after(tray.recordButton);
     this.unbindTrayDrop = tray.bindDropTarget(this.root);
     tray.onChange(() => this.updateSubmitState());
     tray.setDisabled(this.submittingState);
@@ -369,6 +370,7 @@ export class Popup {
     this.tray.clear();
     this.tray.element.remove();
     this.tray.button.remove();
+    this.tray.recordButton?.remove();
     this.tray = null;
   }
 

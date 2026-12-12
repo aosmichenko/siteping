@@ -183,6 +183,13 @@ export const ru: Translations = {
   "attachments.unplayable": "Это видео нельзя воспроизвести здесь.",
   "attachments.download": "Скачать {name}",
   "attachments.downloadShort": "Скачать",
+  "attachments.record": "Записать",
+  "attachments.recordAria": "Записать экран на видео",
+  "attachments.recordStop": "Остановить запись",
+  "attachments.recordStopShort": "Остановить",
+  "attachments.recording": "Идёт запись экрана. Нажмите кнопку ещё раз, чтобы остановить.",
+  "attachments.recordFailed": "Не удалось записать экран.",
+  "attachments.recordLimit": "Запись достигла предела и остановлена.",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Горячие клавиши",

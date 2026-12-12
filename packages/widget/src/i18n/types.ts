@@ -205,6 +205,15 @@ export interface Translations {
   "attachments.unplayable": string;
   "attachments.download": string;
   "attachments.downloadShort": string;
+  /** The Record button: the screen, recorded as a video attachment. */
+  "attachments.record": string;
+  "attachments.recordAria": string;
+  "attachments.recordStop": string;
+  /** Visible on the Record button while recording, beside the timer: a word of attachments.recordStop (WCAG 2.5.3, label in name). */
+  "attachments.recordStopShort": string;
+  "attachments.recording": string;
+  "attachments.recordFailed": string;
+  "attachments.recordLimit": string;
 
   // Keyboard shortcuts overlay
   "shortcuts.title": string;
