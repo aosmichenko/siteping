@@ -206,6 +206,10 @@ A deploy that ships before its migration keeps working: the store finds the colu
 
 With Prisma, `npx @siteping/cli sync` adds the same columns (`Json?`), then `npx prisma db push` (or your migrations) applies them. Until `sync`, `PrismaStore` keeps no attachments and the server's `media` option refuses to start; nothing else changes. A client generated from the synced schema but deployed before the database has the columns behaves like Drizzle above: everything but attachments works, and they turn on once the columns exist.
 
+### An upload budget for every instance (optional)
+
+`SitepingUploadWindow` (Prisma, added by `npx @siteping/cli sync`) and `createSitepingPgUploadWindowsTable` / `createSitepingSqliteUploadWindowsTable` (Drizzle, a table to export from your schema) hold the counts of `createPrismaUploadLimiter`, `createPgUploadLimiter` and `createLibSQLUploadLimiter`: one upload budget shared by every instance. Nothing uses the table unless you pass one of those as `media.uploadLimit.limiter`. See [One budget for every instance](/docs/attachments#one-budget-for-every-instance).
+
 ## Custom stores
 
 ### `verifyProjectOwnership` is required

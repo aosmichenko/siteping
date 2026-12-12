@@ -162,7 +162,19 @@ model SitepingComment {
 
   @@index([feedbackId, createdAt])
 }
+
+model SitepingUploadWindow {
+  id        String   @id
+  uploads   Int
+  bytes     BigInt
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
 `;
+
+/** Every model a sync writes into an empty schema, in order. */
+const ALL_MODELS = ["SitepingFeedback", "SitepingAnnotation", "SitepingComment", "SitepingUploadWindow"];
 
 // ---------------------------------------------------------------------------
 // Test suite
@@ -316,7 +328,12 @@ describe("syncPrismaModels", () => {
 
     const result = syncPrismaModels(schemaPath);
 
-    expect(result.addedModels).toEqual(["SitepingFeedback", "SitepingAnnotation", "SitepingComment"]);
+    expect(result.addedModels).toEqual([
+      "SitepingFeedback",
+      "SitepingAnnotation",
+      "SitepingComment",
+      "SitepingUploadWindow",
+    ]);
     const output = readFileSync(schemaPath, "utf-8");
     expect(output).toContain("model User {");
     expect(output).toContain("enum Role {");
@@ -1405,7 +1422,7 @@ model SitepingFeedback {
 
       const result = syncPrismaModels(mainPath);
 
-      expect(result.addedModels).toEqual(["SitepingFeedback", "SitepingAnnotation", "SitepingComment"]);
+      expect(result.addedModels).toEqual(ALL_MODELS);
       expect(readFileSync(mainPath, "utf-8")).not.toContain("@db.");
     });
 
@@ -1424,11 +1441,7 @@ model SitepingFeedback {
       writeFileSync(single, MINIMAL_SCHEMA);
       writeFileSync(join(tmpDir, "prisma", "old.prisma"), sitepingModels());
 
-      expect(syncPrismaModels(single).addedModels).toEqual([
-        "SitepingFeedback",
-        "SitepingAnnotation",
-        "SitepingComment",
-      ]);
+      expect(syncPrismaModels(single).addedModels).toEqual(ALL_MODELS);
     });
 
     it("treats a project root named schema as a single-file schema", () => {
@@ -1446,7 +1459,7 @@ model SitepingFeedback {
 
       const result = syncPrismaModels(rootSchema);
 
-      expect(result.addedModels).toEqual(["SitepingFeedback", "SitepingAnnotation", "SitepingComment"]);
+      expect(result.addedModels).toEqual(ALL_MODELS);
       expect(readFileSync(rootSchema, "utf-8")).toContain("model SitepingFeedback {");
       for (const other of others) expect(readFileSync(other, "utf-8")).toBe(models);
     });
@@ -1463,7 +1476,7 @@ model SitepingFeedback {
 
       const result = syncPrismaModels(mainPath);
 
-      expect(result.addedModels).toEqual(["SitepingFeedback", "SitepingAnnotation", "SitepingComment"]);
+      expect(result.addedModels).toEqual(ALL_MODELS);
       expect(readFileSync(copy, "utf-8")).toBe(models);
     });
   });

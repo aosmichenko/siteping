@@ -26,7 +26,15 @@ export type {
 } from "@siteping/core";
 // The guard, not the class: `createSitepingHandler` throws it for options it
 // cannot run with, and adapter-prisma's copy of the class is another one.
-export { isSitepingConfigError, SITEPING_PROTOCOL_VERSION } from "@siteping/core";
+// Counts in a table every instance shares — what the database adapters' limiters build on.
+export {
+  type CountUpload,
+  createSharedUploadLimiter,
+  isSitepingConfigError,
+  type SharedUploadLimitOptions,
+  SITEPING_PROTOCOL_VERSION,
+  type UploadWindowCount,
+} from "@siteping/core";
 export { createSitepingHandler } from "./handler.js";
 export type { SweepMediaOptions, SweepMediaResult } from "./media-sweep.js";
 export type {

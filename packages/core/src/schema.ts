@@ -215,6 +215,18 @@ const _SITEPING_MODELS = {
     // A thread is read oldest first, one feedback at a time.
     indexes: [{ fields: ["feedbackId", "createdAt"] }],
   },
+  // The upload budget's counts, shared by every instance of the handler
+  // (`createPrismaUploadLimiter`): one row per key and window, deleted once
+  // the window has passed. `id` is the key's hash and the window's start.
+  SitepingUploadWindow: {
+    fields: {
+      id: { type: "String", isId: true, maxLength: 64 },
+      uploads: { type: "Int" },
+      bytes: { type: "BigInt" },
+      expiresAt: { type: "DateTime" },
+    },
+    indexes: [{ fields: ["expiresAt"] }],
+  },
 } as const satisfies Record<string, ModelDef>;
 
 /** Map of Siteping models keyed by model name — frozen at runtime. */

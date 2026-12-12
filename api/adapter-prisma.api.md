@@ -13,6 +13,7 @@ Runtime exports (ESM and CJS):
 - `StorePersistenceError: function`
 - `StoreValueTooLongError: function`
 - `WEBHOOK_EVENTS: object`
+- `createPrismaUploadLimiter: function`
 - `createSitepingHandler: function`
 - `dispatchWebhook: function`
 - `dispatchWebhooks: function`
@@ -200,6 +201,14 @@ export interface PrismaStoreOptions {
     screenshotStorage?: ScreenshotStorage | undefined;
 }
 
+export interface PrismaUploadWindowDelegate {
+    create(args: unknown): Promise<unknown>;
+    deleteMany(args: unknown): Promise<unknown>;
+    updateMany(args: unknown): Promise<{
+        count: number;
+    }>;
+}
+
 export interface ScreenshotStorage {
     delete?: (url: string) => Promise<void>;
     upload(dataUrl: string, ctx: {
@@ -237,6 +246,10 @@ export { SitepingPrincipal } from "@siteping/server";
 export interface SitepingPrismaClient {
     sitepingComment?: PrismaModelDelegate | undefined;
     sitepingFeedback: PrismaModelDelegate;
+}
+
+export interface SitepingPrismaUploadWindowClient {
+    sitepingUploadWindow?: PrismaUploadWindowDelegate | undefined;
 }
 
 export { SitepingProjectContext } from "@siteping/server";
@@ -299,6 +312,8 @@ export { WebhookEvent } from "@siteping/server";
 export { WebhookPayloadMap } from "@siteping/server";
 
 export { WebhookType } from "@siteping/server";
+
+export function createPrismaUploadLimiter(prisma: SitepingPrismaUploadWindowClient, options?: SharedUploadLimitOptions): SharedUploadLimiter;
 
 export function createSitepingHandler<Principal extends SitepingPrincipal>(options: PrismaAccessHandlerOptions<Principal>): SitepingHandler;
 
@@ -564,6 +579,18 @@ interface ScreenshotRegion {
     wPct: number;
     xPct: number;
     yPct: number;
+}
+
+interface SharedUploadLimitOptions {
+    maxBytes?: number | undefined;
+    maxUploads?: number | undefined;
+    now?: (() => number) | undefined;
+    onError?: ((error: unknown) => void) | undefined;
+    windowMs?: number | undefined;
+}
+
+interface SharedUploadLimiter {
+    take(key: string, bytes: number): Promise<null | number>;
 }
 
 interface SitepingLogger {

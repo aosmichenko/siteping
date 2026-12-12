@@ -240,6 +240,10 @@ model SitepingAnnotation {
 model SitepingComment {
   id String @id @default(cuid())
 }
+
+model SitepingUploadWindow {
+  id String @id
+}
 `,
     );
 

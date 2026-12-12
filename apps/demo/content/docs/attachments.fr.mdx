@@ -145,8 +145,26 @@ media: {
 
 - **La clé** est par défaut le projet : tous les visiteurs d'un projet partagent son budget, ce qui borne ce qui atteint votre stockage quel que soit le nombre d'adresses d'un abuseur — au prix de laisser un visiteur dépenser le budget du projet. Une clé par visiteur lit l'adresse que votre proxy place dans un en-tête (`CF-Connecting-IP` derrière Cloudflare, `X-Real-IP` derrière votre nginx). Jamais un en-tête que le client peut poser lui-même (un `X-Forwarded-For` nu, sans proxy qui l'écrase) : chaque requête apporterait un budget neuf.
 - **Les octets** comptés sont ceux qu'annonce l'envoi (`Content-Length`), vérifiés avant la lecture du moindre octet ; un envoi qui n'en annonce pas compte comme le plus gros fichier de son genre.
-- **Les compteurs vivent dans le processus** (`createMemoryUploadLimiter`). Derrière plusieurs instances (serverless, un cluster), chacune garde les siens : passez `limiter`, un objet dont `take(key, bytes)` renvoie `null` pour laisser passer l'envoi, ou le nombre de millisecondes avant qu'un nouvel essai puisse passer, sur Redis, Upstash ou votre base de données.
+- **Les compteurs vivent dans le processus** par défaut (`createMemoryUploadLimiter`). Derrière plusieurs instances (serverless, un cluster), chacune garderait les siens : comptez plutôt dans votre base de données, ci-dessous.
 - `uploadLimit: false` le désactive, pour un limiteur que vous faites déjà tourner devant l'endpoint. Les `POST` de feedbacks et de réponses ne sont pas budgétés : limitez-les devant l'endpoint, comme avant.
+
+### Un budget pour toutes les instances
+
+Les adaptateurs de base de données comptent dans une table que toutes les instances partagent, `siteping_upload_windows` : une ligne par clé et par heure, chaque envoi une mise à jour conditionnelle atomique (une insertion pour le premier de l'heure), les lignes des heures passées supprimées à mesure que de nouvelles s'ouvrent.
+
+```ts
+// Prisma : `npx @siteping/cli sync` ajoute le modèle SitepingUploadWindow ; poussez-le ou migrez-le.
+import { createPrismaUploadLimiter } from "@siteping/adapter-prisma";
+media: { storage, uploadLimit: { limiter: createPrismaUploadLimiter(prisma, { maxUploads: 200 }) } },
+
+// Drizzle, PostgreSQL : exportez la table de votre schéma, générez et appliquez la migration.
+import { createPgUploadLimiter, createSitepingPgUploadWindowsTable } from "@siteping/adapter-drizzle/pg";
+export const sitepingUploadWindows = createSitepingPgUploadWindowsTable();
+media: { storage, uploadLimit: { limiter: createPgUploadLimiter(db, sitepingUploadWindows) } },
+// libSQL / Turso : createLibSQLUploadLimiter et createSitepingSqliteUploadWindowsTable depuis "@siteping/adapter-drizzle/libsql".
+```
+
+Le limiteur prend lui-même les limites (`maxUploads`, `maxBytes`, `windowMs` ; 500 envois et 2 Gio par heure par défaut) ; `key` choisit toujours ce contre quoi un budget compte. Ses fenêtres sont calées sur l'horloge (de 14 h à 15 h), là où le limiteur en mémoire en ouvre une au premier envoi d'une clé. Tant que la table est injoignable (un déploiement en avance sur sa migration, la base en panne), il compte dans le processus et le signale une fois : les envois continuent. Pour un autre stockage partagé (Redis, Upstash), `createSharedUploadLimiter(count)` de `@siteping/server` prend une seule fonction : compter un envoi dans une fenêtre, sauf s'il dépasserait le budget.
 
 ## Dans le widget et le tableau de bord
 

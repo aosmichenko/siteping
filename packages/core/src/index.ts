@@ -161,6 +161,16 @@ export {
   toFeedbackUpdate,
 } from "./types.js";
 export {
+  type CountUpload,
+  createSharedUploadLimiter,
+  DEFAULT_UPLOAD_LIMIT_BYTES,
+  DEFAULT_UPLOAD_LIMIT_COUNT,
+  DEFAULT_UPLOAD_LIMIT_WINDOW_MS,
+  type SharedUploadLimiter,
+  type SharedUploadLimitOptions,
+  type UploadWindowCount,
+} from "./upload-window.js";
+export {
   errorFromResponse,
   feedbackQueryToSearchParams,
   isCommentGone,

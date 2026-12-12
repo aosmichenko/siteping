@@ -9,6 +9,7 @@ Runtime exports (ESM and CJS):
 - `SITEPING_PROTOCOL_VERSION: number`
 - `WEBHOOK_EVENTS: object`
 - `createMemoryUploadLimiter: function`
+- `createSharedUploadLimiter: function`
 - `createSitepingHandler: function`
 - `dispatchWebhook: function`
 - `dispatchWebhooks: function`
@@ -64,6 +65,8 @@ export interface CommentRecord {
 export type CommentResponse = Prettify<Serialized<Omit<CommentRecord, "clientId">> & {
     permissions?: CommentPermissions | undefined;
 }>;
+
+export type CountUpload = (window: UploadWindowCount) => Promise<boolean>;
 
 export interface DiagnosticsSnapshot {
     console: ConsoleDiagnosticEntry[];
@@ -237,6 +240,14 @@ export interface ScreenshotRegion {
     yPct: number;
 }
 
+export interface SharedUploadLimitOptions {
+    maxBytes?: number | undefined;
+    maxUploads?: number | undefined;
+    now?: (() => number) | undefined;
+    onError?: ((error: unknown) => void) | undefined;
+    windowMs?: number | undefined;
+}
+
 export interface SitepingAccessControl<Principal extends SitepingPrincipal> {
     authenticate(request: Request): Principal | Promise<Principal | null | undefined> | null | undefined;
     authorize?(context: SitepingAuthorizationContext<Principal>): Promise<boolean> | boolean;
@@ -404,6 +415,15 @@ export interface UploadLimiter {
     take(key: string, bytes: number): Promise<null | number> | null | number;
 }
 
+export interface UploadWindowCount {
+    bytes: number;
+    expiresAt: Date;
+    id: string;
+    maxBytes: number;
+    maxUploads: number;
+    startsAt: Date;
+}
+
 export interface ValidationIssue {
     field: string;
     message: string;
@@ -443,6 +463,8 @@ export type WebhookType = "discord" | "generic" | "slack";
 export function createMemoryUploadLimiter({ maxUploads, maxBytes, windowMs, now, }?: Pick<UploadLimitOptions, "maxBytes" | "maxUploads" | "windowMs"> & {
     now?: (() => number) | undefined;
 }): UploadLimiter;
+
+export function createSharedUploadLimiter(count: CountUpload, { maxUploads, maxBytes, windowMs, onError, now, }?: SharedUploadLimitOptions): SharedUploadLimiter;
 
 export function createSitepingHandler<Principal extends SitepingPrincipal>(options: SitepingAccessHandlerOptions<Principal>): SitepingHandler;
 
@@ -655,6 +677,10 @@ type Prettify<T> = {
 type Serialized<T> = {
     [K in keyof T]: T[K] extends Date ? string : T[K] extends Date | null ? null | string : T[K] extends (infer U)[] ? Serialized<U>[] : T[K];
 };
+
+interface SharedUploadLimiter {
+    take(key: string, bytes: number): Promise<null | number>;
+}
 
 class SitepingConfigError extends Error {
     constructor(code: SitepingConfigErrorCode, message: string);

@@ -110,6 +110,15 @@ model SitepingComment {
 
   @@index([feedbackId, createdAt])
 }
+
+model SitepingUploadWindow {
+  id        String   @id
+  uploads   Int
+  bytes     BigInt
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
 `;
 
 /** Schema missing SitepingAnnotation entirely and SitepingFeedback is partial. */
@@ -279,6 +288,15 @@ model SitepingComment {
   attachments Json?
 
   @@index([feedbackId, createdAt])
+}
+
+model SitepingUploadWindow {
+  id        String   @id
+  uploads   Int
+  bytes     BigInt
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }
 `;
 

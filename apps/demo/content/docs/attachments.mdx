@@ -145,8 +145,26 @@ media: {
 
 - **The key** defaults to the project: every visitor of a project shares its budget, which bounds what reaches your storage however many addresses an abuser uses — at the price of letting one visitor spend the project's budget. A per-visitor key reads the address your proxy puts in a header (`CF-Connecting-IP` behind Cloudflare, `X-Real-IP` behind your nginx). Never a header the client may set itself (a bare `X-Forwarded-For` without a proxy that overwrites it): each request would bring a fresh budget.
 - **The bytes** an upload counts are the ones it announces (`Content-Length`), checked before a byte is read; an upload without one counts as the largest file of its kind.
-- **The counts live in the process** (`createMemoryUploadLimiter`). Behind several instances (serverless, a cluster) each keeps its own: pass `limiter`, an object with `take(key, bytes)` returning `null` to let the upload through or the milliseconds until a retry may pass, over Redis, Upstash or your database.
+- **The counts live in the process** by default (`createMemoryUploadLimiter`). Behind several instances (serverless, a cluster) each would keep its own: count in your database instead, below.
 - `uploadLimit: false` turns it off, for a limiter you already run in front of the endpoint. Feedback and reply `POST`s are not budgeted: rate-limit them in front of the endpoint, as before.
+
+### One budget for every instance
+
+The database adapters count in a table every instance shares, `siteping_upload_windows`: one row per key and hour, each upload one atomic conditional update (an insert for an hour's first), rows of past hours deleted as new ones open.
+
+```ts
+// Prisma: `npx @siteping/cli sync` adds the SitepingUploadWindow model; push or migrate it.
+import { createPrismaUploadLimiter } from "@siteping/adapter-prisma";
+media: { storage, uploadLimit: { limiter: createPrismaUploadLimiter(prisma, { maxUploads: 200 }) } },
+
+// Drizzle, PostgreSQL: export the table from your schema, generate and apply the migration.
+import { createPgUploadLimiter, createSitepingPgUploadWindowsTable } from "@siteping/adapter-drizzle/pg";
+export const sitepingUploadWindows = createSitepingPgUploadWindowsTable();
+media: { storage, uploadLimit: { limiter: createPgUploadLimiter(db, sitepingUploadWindows) } },
+// libSQL / Turso: createLibSQLUploadLimiter and createSitepingSqliteUploadWindowsTable from "@siteping/adapter-drizzle/libsql".
+```
+
+The limiter takes the limits itself (`maxUploads`, `maxBytes`, `windowMs`; 500 uploads and 2 GiB per hour by default); `key` still picks what a budget counts against. Its windows are aligned on the clock (14:00 to 15:00), where the in-process limiter opens one with a key's first upload. While the table cannot be reached (a deploy ahead of its migration, the database down), it counts in the process and says so once, so uploads go on. For another shared store (Redis, Upstash), `createSharedUploadLimiter(count)` from `@siteping/server` takes one function: count an upload in a window unless it would pass the budget.
 
 ## In the widget and the dashboard
 

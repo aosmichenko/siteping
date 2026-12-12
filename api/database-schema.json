@@ -67,5 +67,14 @@
       "createdAt": {"type":"DateTime","default":"now()"}
     },
     "indexes": [["feedbackId","createdAt"]]
+  },
+  "SitepingUploadWindow": {
+    "fields": {
+      "id": {"type":"String","isId":true,"maxLength":64},
+      "uploads": {"type":"Int"},
+      "bytes": {"type":"BigInt"},
+      "expiresAt": {"type":"DateTime"}
+    },
+    "indexes": [["expiresAt"]]
   }
 }

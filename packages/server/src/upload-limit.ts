@@ -13,10 +13,11 @@ import { SitepingConfigError } from "@siteping/core";
  * file of its kind): `null` lets it through and counts it, a number refuses it
  * and says in how many milliseconds a retry may pass.
  *
- * `createMemoryUploadLimiter` keeps the counts in the process; behind several
- * instances (serverless, a cluster), implement it over a shared store (Redis,
- * Upstash, your database) — a fixed window per key is two `INCRBY`s and an
- * `EXPIRE`.
+ * `createMemoryUploadLimiter` keeps the counts in the process. Behind several
+ * instances (serverless, a cluster), count in your database —
+ * `createPrismaUploadLimiter`, or the Drizzle adapters' `create…UploadLimiter`
+ * — or over any shared store with `createSharedUploadLimiter` (Redis,
+ * Upstash: one conditional increment per upload).
  */
 export interface UploadLimiter {
   take(key: string, bytes: number): number | null | Promise<number | null>;
@@ -43,12 +44,7 @@ export interface UploadLimitOptions {
   limiter?: UploadLimiter | undefined;
 }
 
-/** Default uploads per key and window. */
-export const DEFAULT_UPLOAD_LIMIT_COUNT = 500;
-/** Default bytes per key and window: 2 GiB. */
-export const DEFAULT_UPLOAD_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
-/** Default window: one hour. */
-export const DEFAULT_UPLOAD_LIMIT_WINDOW_MS = 60 * 60 * 1000;
+import { DEFAULT_UPLOAD_LIMIT_BYTES, DEFAULT_UPLOAD_LIMIT_COUNT, DEFAULT_UPLOAD_LIMIT_WINDOW_MS } from "@siteping/core";
 
 /** Keys a memory limiter holds before it drops the ones whose window has passed. */
 const MEMORY_LIMITER_PRUNE_AT = 10_000;

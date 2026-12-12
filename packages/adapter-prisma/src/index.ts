@@ -103,6 +103,11 @@ export type {
   WebhookType,
 } from "@siteping/server";
 export { dispatchWebhook, dispatchWebhooks, isSitepingConfigError, WEBHOOK_EVENTS } from "@siteping/server";
+export {
+  createPrismaUploadLimiter,
+  type PrismaUploadWindowDelegate,
+  type SitepingPrismaUploadWindowClient,
+} from "./upload-limiter.js";
 
 // ---------------------------------------------------------------------------
 // Minimal PrismaClient shape expected by this adapter

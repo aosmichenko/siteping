@@ -206,6 +206,10 @@ Un déploiement qui part avant sa migration continue de fonctionner : le store c
 
 Avec Prisma, `npx @siteping/cli sync` ajoute les mêmes colonnes (`Json?`), puis `npx prisma db push` (ou vos migrations) les applique. Avant `sync`, `PrismaStore` ne garde aucune pièce jointe et l'option `media` du serveur refuse de démarrer ; rien d'autre ne change. Un client généré depuis le schéma synchronisé mais déployé avant que la base ait les colonnes se comporte comme Drizzle ci-dessus : tout fonctionne sauf les pièces jointes, qui s'activent dès que les colonnes existent.
 
+### Un budget d'envoi pour toutes les instances (facultatif)
+
+`SitepingUploadWindow` (Prisma, ajouté par `npx @siteping/cli sync`) et `createSitepingPgUploadWindowsTable` / `createSitepingSqliteUploadWindowsTable` (Drizzle, une table à exporter de votre schéma) portent les compteurs de `createPrismaUploadLimiter`, `createPgUploadLimiter` et `createLibSQLUploadLimiter` : un budget d'envoi partagé par toutes les instances. Rien n'utilise la table tant que vous ne passez pas l'un d'eux comme `media.uploadLimit.limiter`. Voir [Un budget pour toutes les instances](/fr/docs/attachments#un-budget-pour-toutes-les-instances).
+
 ## Les stores personnalisés
 
 ### `verifyProjectOwnership` est obligatoire
