@@ -92,6 +92,10 @@ export interface Translations {
   "attachments.added": string;
   "attachments.removed": string;
   "attachments.enlarge": string;
+  /** In place of a video the browser cannot play (a codec it lacks, a file gone). */
+  "attachments.unplayable": string;
+  "attachments.download": string;
+  "attachments.downloadShort": string;
 
   // Footer hint bar
   "hints.navigate": string;

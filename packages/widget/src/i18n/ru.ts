@@ -180,6 +180,9 @@ export const ru: Translations = {
   "attachments.added": "{name} прикреплён",
   "attachments.removed": "{name} удалён",
   "attachments.enlarge": "Увеличить {name}",
+  "attachments.unplayable": "Это видео нельзя воспроизвести здесь.",
+  "attachments.download": "Скачать {name}",
+  "attachments.downloadShort": "Скачать",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Горячие клавиши",

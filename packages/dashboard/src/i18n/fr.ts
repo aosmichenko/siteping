@@ -91,6 +91,9 @@ export const fr: Translations = {
   "attachments.added": "{name} joint",
   "attachments.removed": "{name} retiré",
   "attachments.enlarge": "Agrandir {name}",
+  "attachments.unplayable": "Cette vidéo ne peut pas être lue ici.",
+  "attachments.download": "Télécharger {name}",
+  "attachments.downloadShort": "Télécharger",
 
   // Footer hint bar
   "hints.navigate": "naviguer",

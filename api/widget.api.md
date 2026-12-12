@@ -232,6 +232,8 @@ export interface Translations {
     "annotator.instantInstruction": string;
     "annotator.instruction": string;
     "annotator.touchInstruction": string;
+    "attachments.download": string;
+    "attachments.downloadShort": string;
     "badge.count": string;
     "bulk.aria": string;
     "bulk.delete": string;
@@ -377,6 +379,7 @@ export interface Translations {
     "comments.team": string;
     "detail.closedAt": string;
     "attachments.tooMany": string;
+    "attachments.unplayable": string;
     "attachments.remove": string;
     "attachments.add": string;
 }

@@ -87,6 +87,9 @@ export const es: Translations = {
   "attachments.added": "{name} adjuntado",
   "attachments.removed": "{name} quitado",
   "attachments.enlarge": "Ampliar {name}",
+  "attachments.unplayable": "Este vídeo no se puede reproducir aquí.",
+  "attachments.download": "Descargar {name}",
+  "attachments.downloadShort": "Descargar",
 
   // Keyboard hints
   "hints.navigate": "navegar",

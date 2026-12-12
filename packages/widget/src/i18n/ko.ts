@@ -180,6 +180,9 @@ export const ko: Translations = {
   "attachments.added": "{name} 첨부됨",
   "attachments.removed": "{name} 제거됨",
   "attachments.enlarge": "{name} 확대",
+  "attachments.unplayable": "이 동영상은 여기에서 재생할 수 없습니다.",
+  "attachments.download": "{name} 다운로드",
+  "attachments.downloadShort": "다운로드",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "키보드 단축키",

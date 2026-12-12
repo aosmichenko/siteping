@@ -91,6 +91,9 @@ export const en: Translations = {
   "attachments.added": "{name} attached",
   "attachments.removed": "{name} removed",
   "attachments.enlarge": "Enlarge {name}",
+  "attachments.unplayable": "This video can't be played here.",
+  "attachments.download": "Download {name}",
+  "attachments.downloadShort": "Download",
 
   // Footer hint bar
   "hints.navigate": "navigate",

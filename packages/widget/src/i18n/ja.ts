@@ -180,6 +180,9 @@ export const ja: Translations = {
   "attachments.added": "{name} を添付しました",
   "attachments.removed": "{name} を削除しました",
   "attachments.enlarge": "{name} を拡大",
+  "attachments.unplayable": "この動画はここでは再生できません。",
+  "attachments.download": "{name} をダウンロード",
+  "attachments.downloadShort": "ダウンロード",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "キーボードショートカット",

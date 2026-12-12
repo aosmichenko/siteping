@@ -1141,6 +1141,25 @@ export const INBOX_CSS = `
   border-radius: var(--spd-radius-sm);
   background: #000;
 }
+.spd-attachment-unplayable {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px;
+  border-radius: var(--spd-radius-sm);
+  background: var(--spd-raised);
+  font-size: 12px;
+  color: var(--spd-text-2);
+}
+.spd-attachment-download {
+  color: var(--spd-accent);
+  font-weight: 600;
+  text-decoration: none;
+}
+.spd-attachment-download:hover {
+  text-decoration: underline;
+}
 .spd-attachment-name {
   overflow: hidden;
   font-size: 11px;

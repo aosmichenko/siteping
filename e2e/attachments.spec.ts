@@ -220,6 +220,60 @@ test.describe("Attachments", () => {
     ]);
   });
 
+  test("a video the browser cannot play offers its file instead, in the panel and in the inbox", async ({
+    page,
+    request,
+  }, testInfo) => {
+    const project = projectFor(testInfo);
+    const clientId = `seed-${Math.random().toString(36).slice(2)}`;
+    // An MP4 by its signature, nothing a decoder can read past it.
+    const ftyp = Buffer.from([0, 0, 0, 0x18, ...Buffer.from("ftypisom"), 0, 0, 2, 0, ...Buffer.from("isommp41")]);
+    const broken = Buffer.concat([ftyp, Buffer.alloc(4096, 0x5a)]);
+    const upload = await request.post(
+      `${API}?${new URLSearchParams({ projectName: project, clientId, name: "broken.mp4" })}`,
+      { headers: { "Content-Type": "video/mp4" }, data: broken },
+    );
+    expect(upload.status()).toBe(201);
+    const attachment = (await upload.json()) as MediaAttachment;
+    const seeded = await request.post(API, {
+      data: {
+        projectName: project,
+        type: "bug",
+        message: "Recorded on my phone",
+        url: "/",
+        viewport: "1280x720",
+        userAgent: "e2e",
+        authorName: "Seeder",
+        authorEmail: "seed@example.com",
+        annotations: [],
+        clientId,
+        attachments: [attachment],
+      },
+    });
+    expect(seeded.status()).toBe(201);
+
+    await openWidgetPage(page, project);
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="chat"]');
+    await clickInShadow(page, ".sp-card");
+    const panelDownload = page.locator("siteping-widget").locator(".sp-detail .sp-attachment-unplayable a");
+    await expect(panelDownload).toHaveText("Download", { timeout: 10_000 });
+    await expect(panelDownload).toHaveAttribute("href", attachment.url);
+    await expect(panelDownload).toHaveAccessibleName("Download broken.mp4");
+    await expect(page.locator("siteping-widget").locator(".sp-detail video")).toHaveCount(0);
+
+    await page.goto(`${ORIGIN}/inbox?${new URLSearchParams({ project })}`);
+    await page.locator(".spd-list").waitFor();
+    await page.locator(".spd-list").focus();
+    await page.keyboard.press("j");
+    await page.keyboard.press("Enter");
+    const drawer = page.getByRole("region", { name: /Feedback details/ });
+    const inboxDownload = drawer.getByRole("link", { name: "Download broken.mp4" });
+    await expect(inboxDownload).toBeVisible({ timeout: 10_000 });
+    await expect(inboxDownload).toHaveAttribute("href", attachment.url);
+    await expect(drawer.locator("video")).toHaveCount(0);
+  });
+
   test("a photo's EXIF never leaves the browser, and deleting the feedback deletes its files", async ({
     page,
     request,

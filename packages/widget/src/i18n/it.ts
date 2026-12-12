@@ -182,6 +182,9 @@ export const it: Translations = {
   "attachments.added": "{name} allegato",
   "attachments.removed": "{name} rimosso",
   "attachments.enlarge": "Ingrandisci {name}",
+  "attachments.unplayable": "Questo video non può essere riprodotto qui.",
+  "attachments.download": "Scarica {name}",
+  "attachments.downloadShort": "Scarica",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Scorciatoie da tastiera",

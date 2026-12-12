@@ -10,6 +10,24 @@ import { isSafeAttachmentUrl, type MediaAttachment } from "@siteping/core/attach
 import { el, setText } from "./dom-utils.js";
 import { type TFunction, tWithParams } from "./i18n/index.js";
 
+/** What stands in for a video this browser cannot play: why, and the file to download. */
+function buildUnplayable(attachment: MediaAttachment, t: TFunction): HTMLElement {
+  const box = el("div", { class: "sp-attachment-unplayable" });
+  const message = el("span");
+  setText(message, t("attachments.unplayable"));
+  const download = el("a", {
+    class: "sp-attachment-download",
+    href: attachment.url,
+    download: attachment.name,
+    target: "_blank",
+    rel: "noopener noreferrer",
+    "aria-label": tWithParams(t, "attachments.download", { name: attachment.name }),
+  });
+  setText(download, t("attachments.downloadShort"));
+  box.append(message, download);
+  return box;
+}
+
 /** The attachments as a gallery, or `null` when there is nothing safe to show. */
 export function buildAttachmentGallery(
   attachments: readonly MediaAttachment[] | undefined,
@@ -32,6 +50,9 @@ export function buildAttachmentGallery(
       video.setAttribute("aria-label", attachment.name);
       // Not the viewer's page URL to whoever hosts the file.
       video.setAttribute("referrerpolicy", "no-referrer");
+      // A codec the browser lacks (an iPhone's HEVC in Firefox) or a file
+      // gone: a black box with dead controls — offer the file instead.
+      video.addEventListener("error", () => video.replaceWith(buildUnplayable(attachment, t)), { once: true });
       item.appendChild(video);
     } else {
       // Enlarges in place — the panel keeps its place — and Escape shrinks it

@@ -299,6 +299,8 @@ export interface Translations {
     "attachments.add": string;
     "attachments.addAria": string;
     "attachments.added": string;
+    "attachments.download": string;
+    "attachments.downloadShort": string;
     "attachments.enlarge": string;
     "attachments.failed": string;
     "attachments.label": string;
@@ -388,6 +390,7 @@ export interface Translations {
     "type.other": string;
     "type.question": string;
     "comments.team": string;
+    "attachments.unplayable": string;
     "inbox.resultsCount": string;
 }
 

@@ -13,6 +13,45 @@ import type { InboxUploadOptions } from "../types.js";
 import { useInboxUi } from "./context.js";
 
 /**
+ * A video player, or — when the browser cannot play the file (a codec it
+ * lacks, such as an iPhone's HEVC in Firefox, or a file gone) — why, and the
+ * file to download instead of a black box with dead controls.
+ */
+function AttachmentVideo({ attachment }: { attachment: MediaAttachment }): ReactElement {
+  const { t } = useInboxUi();
+  const [unplayable, setUnplayable] = useState(false);
+  if (unplayable) {
+    return (
+      <div className="spd-attachment-unplayable">
+        <span>{t("attachments.unplayable")}</span>
+        <a
+          className="spd-attachment-download"
+          href={attachment.url}
+          download={attachment.name}
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label={tWithParams(t, "attachments.download", { name: attachment.name })}
+        >
+          {t("attachments.downloadShort")}
+        </a>
+      </div>
+    );
+  }
+  return (
+    // biome-ignore lint/a11y/useMediaCaption: feedback recordings come without captions
+    <video
+      className="spd-attachment-video"
+      src={attachment.url}
+      controls
+      preload="metadata"
+      playsInline
+      aria-label={attachment.name}
+      onError={() => setUnplayable(true)}
+    />
+  );
+}
+
+/**
  * A message's attachments: images as thumbnails that enlarge in place on a
  * click (Esc shrinks one back without closing the drawer; the name opens the
  * original in a new tab), videos as players. URLs a store holds are checked
@@ -37,15 +76,7 @@ export function AttachmentGallery({
           data-expanded={zoomed === attachment.url ? "" : undefined}
         >
           {attachment.kind === "video" ? (
-            // biome-ignore lint/a11y/useMediaCaption: feedback recordings come without captions
-            <video
-              className="spd-attachment-video"
-              src={attachment.url}
-              controls
-              preload="metadata"
-              playsInline
-              aria-label={attachment.name}
-            />
+            <AttachmentVideo attachment={attachment} />
           ) : (
             <button
               type="button"

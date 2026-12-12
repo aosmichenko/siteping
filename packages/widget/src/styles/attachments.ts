@@ -73,6 +73,29 @@ export const ATTACHMENTS_CSS = /* css */ `
     background: #000;
   }
 
+  /* In place of a video the browser cannot play. */
+  .sp-attachment-unplayable {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 12px;
+    border-radius: 10px;
+    background: var(--sp-fill);
+    font-size: 12px;
+    color: var(--sp-text-secondary);
+  }
+
+  .sp-attachment-download {
+    color: var(--sp-accent);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .sp-attachment-download:hover {
+    text-decoration: underline;
+  }
+
   .sp-attachment-name {
     overflow: hidden;
     font-size: 11px;

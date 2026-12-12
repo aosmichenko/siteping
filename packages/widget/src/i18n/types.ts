@@ -201,6 +201,10 @@ export interface Translations {
   "attachments.removed": string;
   /** Accessible name of an image attachment: a click enlarges it in place. */
   "attachments.enlarge": string;
+  /** In place of a video the browser cannot play (a codec it lacks, a file gone). */
+  "attachments.unplayable": string;
+  "attachments.download": string;
+  "attachments.downloadShort": string;
 
   // Keyboard shortcuts overlay
   "shortcuts.title": string;

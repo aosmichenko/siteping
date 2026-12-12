@@ -181,6 +181,9 @@ export const pt: Translations = {
   "attachments.added": "{name} anexado",
   "attachments.removed": "{name} removido",
   "attachments.enlarge": "Ampliar {name}",
+  "attachments.unplayable": "Este vídeo não pode ser reproduzido aqui.",
+  "attachments.download": "Baixar {name}",
+  "attachments.downloadShort": "Baixar",
 
   // Keyboard shortcuts overlay
   "shortcuts.title": "Atalhos de teclado",
