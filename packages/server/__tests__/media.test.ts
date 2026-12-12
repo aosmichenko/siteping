@@ -844,3 +844,185 @@ describe("cleaning up uploads no message holds", () => {
     }
   });
 });
+
+/**
+ * A `memoryMedia` that also signs direct uploads: `createUpload` reserves a
+ * URL bound to the message, `arrive` stands in for the browser's PUT to the
+ * storage, `inspect` reports what arrived.
+ */
+function directMedia() {
+  const storage = memoryMedia();
+  const pending = new Map<string, { clientId: string; mimeType: string; size: number }>();
+  const arrived = new Map<string, Uint8Array>();
+  const owns = storage.owns;
+  return Object.assign(storage, {
+    pending,
+    arrived,
+    async createUpload({ mimeType, size, clientId }: { mimeType: string; size: number; clientId: string }) {
+      const url = `${MEDIA_BASE}/direct-${pending.size + 1}`;
+      pending.set(url, { clientId, mimeType, size });
+      return {
+        url,
+        upload: {
+          method: "PUT" as const,
+          url: `https://bucket.example.com/direct-${pending.size}?X-Amz-Signature=fake`,
+          headers: { "content-type": mimeType },
+          expiresAt: new Date(Date.now() + 600_000).toISOString(),
+        },
+      };
+    },
+    arrive(url: string, bytes: Uint8Array) {
+      arrived.set(url, bytes);
+    },
+    async inspect(url: string) {
+      const bytes = arrived.get(url);
+      return bytes ? { size: bytes.byteLength, head: bytes.slice(0, 64) } : null;
+    },
+    owns: (url: string, clientId: string) => pending.get(url)?.clientId === clientId || owns(url, clientId),
+    async delete(url: string) {
+      arrived.delete(url);
+      storage.files.delete(url);
+    },
+  });
+}
+
+const startBody = (overrides: Record<string, unknown> = {}) => ({
+  upload: "start",
+  projectName: PROJECT,
+  clientId: "direct-client",
+  name: "clip.mp4",
+  mimeType: "video/mp4",
+  size: MP4.byteLength,
+  ...overrides,
+});
+
+describe("direct uploads — straight to the storage", () => {
+  it("signs an upload, then hands out the attachment for what arrived", async () => {
+    const storage = directMedia();
+    const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage } });
+
+    const started = await post(handler, startBody());
+    expect(started.status).toBe(201);
+    const signed = responseSchemas.directUpload.parse(await started.json());
+    expect(signed.upload).toMatchObject({ method: "PUT", headers: { "content-type": "video/mp4" } });
+    expect(storage.pending.get(signed.url)).toEqual({
+      clientId: "direct-client",
+      mimeType: "video/mp4",
+      size: MP4.byteLength,
+    });
+
+    storage.arrive(signed.url, MP4);
+    const finished = await post(handler, { ...startBody({ size: undefined }), upload: "finish", url: signed.url });
+    expect(finished.status).toBe(201);
+    const attachment = responseSchemas.attachment.parse(await finished.json());
+    expect(attachment).toEqual({
+      url: signed.url,
+      mimeType: "video/mp4",
+      kind: "video",
+      name: "clip.mp4",
+      size: MP4.byteLength,
+    });
+
+    // The message it was signed for carries it; it shows on the list.
+    const created = await createFeedback(handler, [attachment], "direct-client");
+    expect(created.status).toBe(201);
+    expect(((await created.json()) as FeedbackResponse).attachments).toEqual([attachment]);
+  });
+
+  it("advertises direct uploads only over a storage that signs them", async () => {
+    const list = async (storage: MediaStorage) => {
+      const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage } });
+      const response = await handler.GET(new Request(`${ENDPOINT}?projectName=${PROJECT}`));
+      return ((await response.json()) as FeedbackResponseList).capabilities?.attachments;
+    };
+    expect((await list(directMedia()))?.directUpload).toBe(true);
+    expect(await list(memoryMedia())).not.toHaveProperty("directUpload");
+  });
+
+  it("refuses to start what the media route would refuse", async () => {
+    const handler = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage: directMedia(), maxVideoBytes: 1000, mimeTypes: ["video/mp4", "image/png"] },
+    });
+    expect((await post(handler, startBody({ mimeType: "image/svg+xml" }))).status).toBe(415);
+    expect((await post(handler, startBody({ mimeType: "video/webm" }))).status).toBe(415);
+    expect((await post(handler, startBody({ size: 1001 }))).status).toBe(413);
+    expect((await post(handler, startBody({ size: 0 }))).status).toBe(400);
+    expect((await post(handler, startBody({ clientId: "../etc" }))).status).toBe(400);
+    expect((await post(handler, startBody({ upload: "resume" }))).status).toBe(400);
+    expect((await post(handler, startBody({ size: 1000 }))).status).toBe(201);
+  });
+
+  it("answers 501 over a storage that does not sign uploads, and without media", async () => {
+    const proxied = createSitepingHandler({ store: new MemoryStore(), media: { storage: memoryMedia() } });
+    expect((await post(proxied, startBody())).status).toBe(501);
+    const none = createSitepingHandler({ store: new MemoryStore() });
+    expect((await post(none, startBody())).status).toBe(501);
+  });
+
+  it("counts a start against the upload budget, by its declared size", async () => {
+    const handler = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage: directMedia(), uploadLimit: { maxBytes: 100 } },
+    });
+    expect((await post(handler, startBody({ size: 60 }))).status).toBe(201);
+    const refused = await post(handler, startBody({ size: 60 }));
+    expect(refused.status).toBe(429);
+    expect(Number(refused.headers.get("Retry-After"))).toBeGreaterThan(0);
+  });
+
+  it("asks the access policy, as `uploadMedia` for the project, at both steps", async () => {
+    const authorize = vi.fn(
+      async ({ action }: SitepingAuthorizationContext<{ id: string }>) => action !== "uploadMedia",
+    );
+    const handler = createSitepingHandler({
+      store: new MemoryStore(),
+      media: { storage: directMedia() },
+      access: { authenticate: async () => ({ id: "u" }), authorize },
+      allowedOrigins: ["http://localhost"],
+    });
+    const headers = { Origin: "http://localhost" };
+    expect((await post(handler, startBody(), headers)).status).toBe(403);
+    expect((await post(handler, { ...startBody(), upload: "finish", url: `${MEDIA_BASE}/x` }, headers)).status).toBe(
+      403,
+    );
+    expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ action: "uploadMedia", projectName: PROJECT }));
+  });
+
+  it("refuses to finish a file signed for another message, or not there", async () => {
+    const storage = directMedia();
+    const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage } });
+    const signed = (await (await post(handler, startBody())).json()) as { url: string };
+    const finish = (overrides: Record<string, unknown> = {}) =>
+      post(handler, { ...startBody(), upload: "finish", url: signed.url, ...overrides });
+
+    expect((await finish({ clientId: "someone-else" })).status).toBe(400);
+    expect((await finish()).status).toBe(404); // not uploaded yet
+    storage.arrive(signed.url, MP4);
+    expect((await finish()).status).toBe(201);
+  });
+
+  it("deletes what arrived when it is empty, too large or not what was declared", async () => {
+    const storage = directMedia();
+    const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage, maxImageBytes: 64 } });
+    const cases: Array<[Uint8Array, string, number]> = [
+      [new Uint8Array(), "image/png", 400],
+      [Uint8Array.from([...PNG, ...new Uint8Array(100)]), "image/png", 413],
+      [MP4, "image/png", 415],
+    ];
+    for (const [bytes, mimeType, status] of cases) {
+      const signed = (await (await post(handler, startBody({ mimeType, size: 10 }))).json()) as { url: string };
+      storage.arrive(signed.url, bytes);
+      const finished = await post(handler, { ...startBody({ mimeType }), upload: "finish", url: signed.url });
+      expect(finished.status).toBe(status);
+      expect(storage.arrived.has(signed.url)).toBe(false);
+    }
+  });
+
+  it("refuse a storage that signs uploads it could not check", () => {
+    const { inspect: _inspect, ...halfway } = directMedia();
+    expect(() => createSitepingHandler({ store: new MemoryStore(), media: { storage: halfway } })).toThrow(
+      /both `createUpload` and `inspect`/,
+    );
+  });
+});

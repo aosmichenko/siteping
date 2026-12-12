@@ -25,7 +25,11 @@ export {
   type MediaServeHandlerOptions,
   type MediaServeRequestTarget,
 } from "./core/media-serve-handler.js";
-export { createMediaStorage, type MediaStorageOptions } from "./core/media-storage.js";
+export {
+  createMediaStorage,
+  DEFAULT_DIRECT_UPLOAD_EXPIRES_IN_SECONDS,
+  type MediaStorageOptions,
+} from "./core/media-storage.js";
 export {
   isScreenshotUploadRejected,
   isScreenshotUploadRejectedError,

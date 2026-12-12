@@ -40,6 +40,25 @@ export interface ScreenshotObjectStore {
    * uploads no message ever claimed.
    */
   list?(prefix: string): AsyncIterable<StoredObjectInfo>;
+  /**
+   * Sign a `PUT` of `key` the browser sends straight to the backend — the
+   * body exactly `contentLength` bytes of `contentType`, refused otherwise —
+   * valid for `expiresInSeconds`. Required only by `createMediaStorage`'s
+   * `directUpload`. S3 implements it (a presigned URL).
+   *
+   * @returns The URL, and the headers the browser must send as they are.
+   */
+  presignPut?(
+    object: { key: string; contentType: string; contentLength: number },
+    expiresInSeconds: number,
+  ): Promise<{ url: string; headers: Record<string, string> }>;
+  /**
+   * The size of the object and its first `length` bytes (fewer when it is
+   * smaller), or `null` when it does not exist — without reading the rest.
+   * Required only by `createMediaStorage`'s `directUpload`, to check what the
+   * browser uploaded.
+   */
+  peek?(key: string, length: number): Promise<{ size: number; head: Uint8Array } | null>;
 }
 
 /** An object as `ScreenshotObjectStore.list` reports it. */

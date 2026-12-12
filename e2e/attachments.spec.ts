@@ -223,6 +223,89 @@ test.describe("Attachments", () => {
     ]);
   });
 
+  test("with direct uploads, files go from the browser straight to the bucket, in the widget and the inbox", async ({
+    page,
+    request,
+  }, testInfo) => {
+    const project = projectFor(testInfo);
+    const DIRECT_API = `${ORIGIN}/api/siteping-direct`;
+    const BUCKET = "http://localhost:3997/media/";
+    // Nothing but JSON may reach the endpoint: the files go to the bucket.
+    const filesToEndpoint: string[] = [];
+    page.on("request", (r) => {
+      if (r.url().startsWith(DIRECT_API) && /^(image|video)\//.test(r.headers()["content-type"] ?? "")) {
+        filesToEndpoint.push(r.url());
+      }
+    });
+    const puts: number[] = [];
+    page.on("response", (r) => {
+      if (r.request().method() === "PUT" && r.url().startsWith(BUCKET)) puts.push(r.status());
+    });
+
+    await page.goto(`${ORIGIN}/?${new URLSearchParams({ project, endpoint: "/api/siteping-direct" })}`);
+    await page.waitForFunction(() => !!document.querySelector("siteping-widget")?.shadowRoot?.querySelector(".sp-fab"));
+    const video = await playableVideo(page);
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="annotate"]');
+    await page.waitForFunction(() => !!document.querySelector("div[style*='crosshair']"));
+    const box = await page.locator("#target-element").boundingBox();
+    if (!box) throw new Error("#target-element has no box");
+    await page.mouse.move(box.x + 10, box.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(box.x + 210, box.y + 50, { steps: 5 });
+    await page.mouse.up();
+    await page.click("button[data-type='bug']");
+    await page.fill("textarea", "Recorded the glitch");
+    await page.locator('input[type="file"]').setInputFiles([PNG, video.path]);
+    // Both signed PUTs accepted by the bucket — CORS, signed type and size included.
+    await expect.poll(() => puts, { timeout: 15_000 }).toEqual([200, 200]);
+
+    const send = page.getByRole("button", { name: "Send", exact: true });
+    await expect(send).toBeEnabled();
+    const posted = page.waitForResponse(
+      (r) =>
+        r.url() === DIRECT_API &&
+        r.request().method() === "POST" &&
+        r.request().postData()?.includes('"annotations"') === true,
+    );
+    await send.click();
+    const created = (await (await posted).json()) as FeedbackResponse;
+    expect(created.attachments?.map((a) => [a.kind, a.name, a.url.startsWith(BUCKET)])).toEqual([
+      ["image", "shot.png", true],
+      ["video", video.name, true],
+    ]);
+    expect(filesToEndpoint).toEqual([]);
+
+    // The panel plays the video from the bucket.
+    await clickInShadow(page, ".sp-fab");
+    await clickInShadow(page, '[data-item-id="chat"]');
+    await clickInShadow(page, ".sp-card");
+    await expect.poll(() => videoLoaded(page, ".sp-detail .sp-attachment-video", true), { timeout: 10_000 }).toBe(true);
+
+    // The inbox replies with an image the same way.
+    await page.goto(
+      `${ORIGIN}/inbox?${new URLSearchParams({ project, author: "Studio", endpoint: "/api/siteping-direct" })}`,
+    );
+    await page.locator(".spd-list").waitFor();
+    await page.locator(".spd-list").focus();
+    await page.keyboard.press("j");
+    await page.keyboard.press("Enter");
+    const drawer = page.getByRole("region", { name: /Feedback details/ });
+    await drawer.getByRole("textbox", { name: "Reply to the client…" }).fill("Fixed, see");
+    await drawer.locator('input[type="file"]').setInputFiles(PNG);
+    await expect(drawer.locator(".spd-attach-tile[data-state='done']")).toHaveCount(1, { timeout: 15_000 });
+    expect(puts).toEqual([200, 200, 200]);
+    await drawer.getByRole("button", { name: "Send" }).click();
+    await expect(drawer.locator(".spd-comment .spd-attachment-image")).toHaveCount(1);
+    expect(filesToEndpoint).toEqual([]);
+
+    const [stored] = await (async () => {
+      const res = await request.get(`${DIRECT_API}?projectName=${encodeURIComponent(project)}&limit=100`);
+      return ((await res.json()) as FeedbackResponseList).feedbacks;
+    })();
+    expect(stored?.comments?.[0]?.attachments?.[0]?.url.startsWith(BUCKET)).toBe(true);
+  });
+
   test("a phone video's location never leaves the browser", async ({ page, request }, testInfo) => {
     const project = projectFor(testInfo);
     // What the browser sends — the server strips too, so look before it does.

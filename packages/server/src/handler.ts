@@ -9,6 +9,7 @@ import { createCommentOperation } from "./operations/create-comment.js";
 import { createFeedbackOperation } from "./operations/create-feedback.js";
 import { deleteCommentOperation } from "./operations/delete-comment.js";
 import { deleteFeedbackOperation } from "./operations/delete-feedback.js";
+import { directUploadOperation } from "./operations/direct-upload.js";
 import { listFeedbacksOperation } from "./operations/list-feedbacks.js";
 import { updateFeedbackOperation } from "./operations/update-feedback.js";
 import { uploadMediaOperation } from "./operations/upload-media.js";
@@ -59,12 +60,15 @@ function routeByBody<Principal>(
   commentKey: "feedbackId" | "commentId",
   comment: BodyOperation<Principal>,
   feedback: BodyOperation<Principal>,
+  upload?: BodyOperation<Principal>,
 ): (request: Request) => Promise<Response> {
   return async (request) => {
     const entry = await pipeline.enter(request, method);
     if (!entry.ok) return entry.response;
     const body = await pipeline.readJson(entry.value);
     if (!body.ok) return body.response;
+    // A step of a direct upload names it: `{ upload: "start" | "finish", … }`.
+    if (upload && hasOwn(body.value, "upload")) return upload(entry.value, body.value);
     return (hasOwn(body.value, commentKey) ? comment : feedback)(entry.value, body.value);
   };
 }
@@ -178,6 +182,8 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
     );
   }
   const notify = createNotifier(webhookList, waitUntil, pipeline);
+  const sweeper = createMediaSweeper({ media, store, logger, waitUntil });
+  const directUpload = directUploadOperation({ store, media, sweeper, pipeline });
   const postJson = routeByBody(
     pipeline,
     "POST",
@@ -199,14 +205,15 @@ export function createSitepingHandler<Principal extends SitepingPrincipal>(
       // Bound so hooks written as class methods keep their `this`.
       onCreated: hooks.onCreated?.bind(hooks),
     }),
+    directUpload,
   );
-  const sweeper = createMediaSweeper({ media, store, logger, waitUntil });
   const uploadMedia = uploadMediaOperation({ store, media, sweeper, pipeline });
 
   return {
     OPTIONS: (request: Request): Response => preflightResponse(request, allowedOrigins),
-    // An image or a video body is an upload; anything else is JSON — a
-    // feedback, or a comment when it names a `feedbackId`.
+    // An image or a video body is an upload; anything else is JSON — a step
+    // of a direct upload when it names `upload`, a comment when it names a
+    // `feedbackId`, else a feedback.
     POST: async (request: Request): Promise<Response> => {
       if (!FILE_CONTENT_TYPE.test(request.headers.get("Content-Type") ?? "")) return postJson(request);
       const entry = await pipeline.enter(request, "POST");

@@ -496,6 +496,7 @@ const ATTACHMENT_MIME_TYPES: readonly [
 ];
 
 interface AttachmentCapabilities {
+    directUpload?: boolean;
     maxImageBytes: number;
     maxPerMessage: number;
     maxVideoBytes: number;

@@ -14,6 +14,9 @@
  *   /               → a page running the widget in HTTP mode against it.
  *   /inbox          → `<SitepingInbox />` (dashboard) against the same API,
  *                     bundled with esbuild at startup.
+ *   /api/siteping-direct → the same store, its attachments sent by the
+ *                     browser straight to a fake S3 bucket on :3997
+ *                     (`directUpload`, see fake-bucket.mjs)
  *   /api/siteping/media/<key> → attachments uploaded through /api/siteping,
  *                     kept in memory (`createMediaStorage`), served with
  *                     byte ranges (`createMediaServeHandler`).
@@ -32,6 +35,7 @@ import { createServer } from "node:http";
 import { createRequire } from "node:module";
 import { dirname, join, normalize } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { startFakeBucket } from "./fake-bucket.mjs";
 import { scriptSafeJson } from "./script-safe-json.mjs";
 
 const PORT = 3998;
@@ -47,6 +51,7 @@ const { createMediaServeHandler, createMediaStorage } = await import(
   pathToFileURL(join(pkg("screenshot-storage"), "dist/index.js")).href
 );
 const { createMemoryObjectStore } = await import(pathToFileURL(join(pkg("screenshot-storage"), "dist/memory.js")).href);
+const { createS3ObjectStore } = await import(pathToFileURL(join(pkg("screenshot-storage"), "dist/s3.js")).href);
 const esbuild = createRequire(join(pkg("widget"), "package.json"))("esbuild");
 
 const store = new MemoryStore();
@@ -63,6 +68,30 @@ const handler = createSitepingHandler({
   webhooks: [{ url: `${ORIGIN}/__e2e/webhook`, type: "generic" }],
   // Images and videos on feedbacks and replies (attachments.spec.ts).
   media: { storage: createMediaStorage(mediaObjects) },
+});
+
+// Attachments straight to a bucket on another origin: the browser PUTs each
+// file to a URL the handler signs, then the handler checks what arrived.
+const BUCKET_PORT = 3997;
+const bucketCredentials = { accessKeyId: "E2EKEYEXAMPLE", secretAccessKey: "e2e-secret-key-example" };
+const bucket = startFakeBucket({
+  port: BUCKET_PORT,
+  bucket: "media",
+  region: "auto",
+  ...bucketCredentials,
+  allowedOrigin: ORIGIN,
+  storageDir: pkg("screenshot-storage"),
+});
+const bucketObjects = createS3ObjectStore({
+  endpoint: bucket.origin,
+  bucket: "media",
+  publicBaseUrl: `${bucket.origin}/media`,
+  ...bucketCredentials,
+});
+const directHandler = createSitepingHandler({
+  store,
+  requireAuthForDestructive: false,
+  media: { storage: createMediaStorage(bucketObjects, { directUpload: true }) },
 });
 
 // A public site: visitors read and submit, only the key holder triages.
@@ -179,6 +208,7 @@ const server = createServer(async (req, res) => {
   try {
     if (url.pathname === "/api/siteping") return await callHandler(handler, req, res, url);
     if (url.pathname === "/api/siteping-keyed") return await callHandler(keyedHandler, req, res, url);
+    if (url.pathname === "/api/siteping-direct") return await callHandler(directHandler, req, res, url);
     if (url.pathname.startsWith("/api/siteping/media/")) return await callHandler(mediaServe, req, res, url);
 
     if (url.pathname === "/__e2e/webhook" && req.method === "POST") {

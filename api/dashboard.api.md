@@ -477,6 +477,7 @@ interface AnnotationRecord {
 }
 
 interface AttachmentCapabilities {
+    directUpload?: boolean;
     maxImageBytes: number;
     maxPerMessage: number;
     maxVideoBytes: number;
@@ -586,6 +587,7 @@ type FeedbackUpdateInput = {
 
 interface InboxUploadOptions {
     clientId: string;
+    direct?: boolean | undefined;
     mimeType: AttachmentMimeType;
     onProgress?: ((fraction: number) => void) | undefined;
     signal?: AbortSignal | undefined;

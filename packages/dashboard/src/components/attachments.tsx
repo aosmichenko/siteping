@@ -187,6 +187,7 @@ export function useAttachmentPicker(
               mimeType: clean.mimeType,
               clientId: clientId(),
               signal: controller.signal,
+              direct: capabilities?.directUpload === true,
               onProgress: (progress) => patch(picked.key, { progress }),
             },
           ),
@@ -202,7 +203,7 @@ export function useAttachmentPicker(
           setMessage(tWithParams(t, "attachments.uploadFailed", { name: picked.file.name }));
         });
     },
-    [patch, t, upload, clientId],
+    [patch, t, upload, clientId, capabilities],
   );
 
   const add = useCallback(

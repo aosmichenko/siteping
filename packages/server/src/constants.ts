@@ -63,6 +63,8 @@ export const ERROR_MESSAGES = {
   attachmentNotOwned: "An attachment was not uploaded to this server",
   tooManyUploads: "Too many uploads, try again later",
   attachmentsNotMigrated: "Attachments are unavailable until the database is migrated",
+  directUploadUnsupported: "This server takes files through its media route, not straight to storage",
+  uploadNotFound: "The file has not arrived in storage",
   internalServerError: "Internal server error",
 } as const;
 

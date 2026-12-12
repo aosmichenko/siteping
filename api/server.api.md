@@ -18,6 +18,7 @@ Types:
 
 ```ts
 export interface AttachmentCapabilities {
+    directUpload?: boolean;
     maxImageBytes: number;
     maxPerMessage: number;
     maxVideoBytes: number;
@@ -201,7 +202,17 @@ export interface MediaAttachment {
 }
 
 export interface MediaStorage {
+    createUpload?(context: {
+        clientId: string;
+        mimeType: AttachmentMimeType;
+        projectName: string;
+        size: number;
+    }): Promise<DirectUpload>;
     delete?(url: string): Promise<void>;
+    inspect?(url: string): Promise<null | {
+        head: Uint8Array;
+        size: number;
+    }>;
     listFiles?(): AsyncIterable<{
         storedAt: Date;
         url: string;
@@ -555,6 +566,16 @@ interface ConsoleDiagnosticEntry {
 }
 
 type ConsoleDiagnosticLevel = (typeof CONSOLE_DIAGNOSTIC_LEVELS)[number];
+
+interface DirectUpload {
+    upload: {
+        expiresAt: string;
+        headers: Record<string, string>;
+        method: "PUT";
+        url: string;
+    };
+    url: string;
+}
 
 const FEEDBACK_STATUSES: readonly [
     "open",

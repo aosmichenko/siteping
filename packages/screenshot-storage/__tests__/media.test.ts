@@ -5,13 +5,14 @@ import type { AttachmentScope } from "@siteping/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createFilesystemObjectStore } from "../src/backends/filesystem.js";
 import { createMemoryObjectStore } from "../src/backends/memory.js";
-import { parseS3ListPage } from "../src/backends/s3.js";
+import { createS3ObjectStore, parseS3ListPage } from "../src/backends/s3.js";
 import {
   createMediaServeHandler,
   createMediaStorage,
   createScreenshotStorage,
   sweepUnattachedMedia,
 } from "../src/index.js";
+import { createFakeS3 } from "./fake-backends.js";
 
 const BASE = "https://app.example.com/api/siteping/media";
 const MP4 = Uint8Array.from([0, 0, 0, 0x18, ...new TextEncoder().encode("ftypisom"), 1, 2, 3, 4, 5, 6, 7, 8]);
@@ -352,5 +353,112 @@ describe("parseS3ListPage", () => {
       objects: [],
       nextContinuationToken: null,
     });
+  });
+});
+
+describe("createMediaStorage — direct uploads", () => {
+  const s3Credentials = { accessKeyId: "AKIDEXAMPLE", secretAccessKey: "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY" };
+  const setup = () => {
+    const fake = createFakeS3({ bucket: "media", region: "auto", ...s3Credentials });
+    const objectStore = createS3ObjectStore({
+      endpoint: "https://account.r2.cloudflarestorage.com",
+      bucket: "media",
+      publicBaseUrl: "https://media.example.com",
+      ...s3Credentials,
+      fetch: fake.fetch,
+    });
+    return { fake, storage: createMediaStorage(objectStore, { directUpload: true }) };
+  };
+  /** What a browser sends: the signed URL, the headers as given, the body — its length set by the browser. */
+  const browserPut = (
+    fake: ReturnType<typeof createFakeS3>,
+    upload: { url: string; headers: Record<string, string> },
+    body: Uint8Array,
+  ) => fake.fetch(upload.url, { method: "PUT", headers: upload.headers, body: body as Uint8Array<ArrayBuffer> });
+
+  it("signs a PUT the bucket accepts, under a key bound to the message, and reads back what arrived", async () => {
+    const { fake, storage } = setup();
+    const signed = await storage.createUpload?.({
+      mimeType: "video/mp4",
+      size: MP4.length,
+      projectName: "p",
+      clientId: "m-1",
+    });
+    if (!signed) throw new Error("no direct upload");
+    expect(signed.upload.method).toBe("PUT");
+    expect(signed.upload.headers).toEqual({
+      "content-type": "video/mp4",
+      "cache-control": "public, max-age=31536000, immutable",
+    });
+    expect(Date.parse(signed.upload.expiresAt) - Date.now()).toBeGreaterThan(590_000);
+    expect(new URL(signed.upload.url).searchParams.get("X-Amz-SignedHeaders")).toBe("content-length;content-type;host");
+    expect(await storage.owns(signed.url, "m-1")).toBe(true);
+    expect(await storage.owns(signed.url, "m-2")).toBe(false);
+    expect(await storage.inspect?.(signed.url)).toBeNull(); // nothing there yet
+
+    expect((await browserPut(fake, signed.upload, MP4)).status).toBe(200);
+    const found = await storage.inspect?.(signed.url);
+    expect(found?.size).toBe(MP4.length);
+    expect(found?.head).toEqual(MP4);
+    const [stored] = [...fake.objects.values()];
+    expect(stored?.contentType).toBe("video/mp4");
+    expect(stored?.cacheControl).toBe("public, max-age=31536000, immutable");
+  });
+
+  it("is refused by the bucket for another size or type than signed", async () => {
+    const { fake, storage } = setup();
+    const signed = await storage.createUpload?.({
+      mimeType: "video/mp4",
+      size: MP4.length,
+      projectName: "p",
+      clientId: "m-1",
+    });
+    if (!signed) throw new Error("no direct upload");
+    expect((await browserPut(fake, signed.upload, new Uint8Array([...MP4, 0]))).status).toBe(403);
+    const wrongType = { ...signed.upload, headers: { ...signed.upload.headers, "content-type": "text/html" } };
+    expect((await browserPut(fake, wrongType, MP4)).status).toBe(403);
+    expect(fake.objects.size).toBe(0);
+  });
+
+  it("reads only the first bytes of a large file, and the size of an empty one", async () => {
+    const { fake, storage } = setup();
+    const large = new Uint8Array(5000).fill(7);
+    large.set(MP4);
+    const signed = await storage.createUpload?.({
+      mimeType: "video/mp4",
+      size: large.length,
+      projectName: "p",
+      clientId: "m-1",
+    });
+    if (!signed) throw new Error("no direct upload");
+    await browserPut(fake, signed.upload, large);
+    const found = await storage.inspect?.(signed.url);
+    expect(found?.size).toBe(5000);
+    expect(found?.head.length).toBe(64);
+    expect(fake.requests.at(-1)?.headers.get("range")).toBe("bytes=0-63");
+
+    const empty = await storage.createUpload?.({ mimeType: "video/mp4", size: 0, projectName: "p", clientId: "m-1" });
+    if (!empty) throw new Error("no direct upload");
+    await browserPut(fake, empty.upload, new Uint8Array());
+    expect(await storage.inspect?.(empty.url)).toEqual({ size: 0, head: new Uint8Array() });
+  });
+
+  it("inspects nothing but its own URLs", async () => {
+    const { storage } = setup();
+    expect(await storage.inspect?.("https://elsewhere.example.com/siteping-media-x.mp4")).toBeNull();
+  });
+
+  it("is off by default, and refused over a backend that cannot sign uploads or for a validity out of range", () => {
+    const memory = createMemoryObjectStore({ publicBaseUrl: BASE });
+    expect(createMediaStorage(memory).createUpload).toBeUndefined();
+    expect(() => createMediaStorage(memory, { directUpload: true })).toThrow(/signs uploads/);
+    const s3 = createS3ObjectStore({
+      endpoint: "https://account.r2.cloudflarestorage.com",
+      bucket: "media",
+      publicBaseUrl: "https://media.example.com",
+      ...s3Credentials,
+    });
+    expect(() => createMediaStorage(s3, { directUpload: { expiresInSeconds: 30 } })).toThrow(/from 60 to 3600/);
+    expect(createMediaStorage(s3, { directUpload: { expiresInSeconds: 3600 } }).createUpload).toBeTypeOf("function");
   });
 });

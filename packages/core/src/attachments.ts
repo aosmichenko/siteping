@@ -100,6 +100,46 @@ export interface MediaStorage {
    * references (its `media.sweep`, and `handler.sweepMedia()`).
    */
   listFiles?(): AsyncIterable<{ url: string; storedAt: Date }>;
+  /**
+   * Optional, with {@link MediaStorage.inspect} — sign an upload the browser
+   * sends straight to the storage (a presigned S3 `PUT`), so the file never
+   * passes through the server: no request body cap of a serverless platform,
+   * no file held in the server's memory. The handler calls it once the
+   * upload's type, declared size, access and budget are checked; the signed
+   * request must refuse a body of another size or type. The handler then
+   * checks what arrived (`inspect`) before handing out the attachment.
+   */
+  createUpload?(context: {
+    mimeType: AttachmentMimeType;
+    size: number;
+    projectName: string;
+    clientId: string;
+  }): Promise<DirectUpload>;
+  /**
+   * Optional, with `createUpload` — the size and first bytes (at least
+   * {@link MEDIA_SIGNATURE_BYTES}) of a file uploaded straight to the
+   * storage, or `null` when it is not there (never uploaded, or not a URL
+   * of this storage).
+   */
+  inspect?(url: string): Promise<{ size: number; head: Uint8Array } | null>;
+}
+
+/** How many first bytes of a file {@link matchesMediaSignature} needs at most. */
+export const MEDIA_SIGNATURE_BYTES = 64;
+
+/** An upload signed by `MediaStorage.createUpload`, for the browser to send. */
+export interface DirectUpload {
+  /** The URL the file will have once uploaded — the attachment's `url`. */
+  url: string;
+  /** The request to send, its body the file itself. */
+  upload: {
+    method: "PUT";
+    url: string;
+    /** Headers the request must carry as they are (`Content-Type` among them). */
+    headers: Record<string, string>;
+    /** ISO 8601 instant after which the signed request is refused. */
+    expiresAt: string;
+  };
 }
 
 /**
@@ -127,6 +167,12 @@ export interface AttachmentCapabilities {
   maxVideoBytes: number;
   /** Most attachments one message carries. */
   maxPerMessage: number;
+  /**
+   * Whether files go straight to the storage (`MediaStorage.createUpload`):
+   * the client asks the endpoint to sign an upload, sends the file there,
+   * then asks the endpoint for the attachment. Absent means no.
+   */
+  directUpload?: boolean;
 }
 
 /** Whether `value` is one of the attachment MIME types. */

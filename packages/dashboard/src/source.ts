@@ -2,6 +2,7 @@ import {
   type CommentCreateInput,
   type CommentRecord,
   type CommentResponse,
+  type DirectUpload,
   errorFromResponse,
   type FeedbackQuery,
   type FeedbackRecord,
@@ -49,34 +50,31 @@ async function parseJsonAs<T>(response: Response): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** `POST` a file through `XMLHttpRequest`, the one browser API that reports upload progress. */
-function uploadWithProgress(
+/**
+ * Send `file` as the body of a `method` request through `XMLHttpRequest`,
+ * which reports upload progress. Resolves the status and text, whatever the
+ * status; rejects on a network error or an abort.
+ */
+function sendWithProgress(
+  method: "POST" | "PUT",
   url: string,
   file: File,
   headers: Record<string, string>,
   { onProgress, signal }: InboxUploadOptions,
   label: string,
-): Promise<MediaAttachment> {
+): Promise<{ status: number; text: string }> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
     const onAbort = (): void => xhr.abort();
     const settle = (): void => signal?.removeEventListener("abort", onAbort);
-    xhr.open("POST", url);
+    xhr.open(method, url);
     for (const [name, value] of Object.entries(headers)) xhr.setRequestHeader(name, value);
     xhr.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable && event.total > 0) onProgress?.(event.loaded / event.total);
     });
     xhr.addEventListener("load", () => {
       settle();
-      if (xhr.status >= 200 && xhr.status < 300) {
-        try {
-          resolve(JSON.parse(xhr.responseText) as MediaAttachment);
-        } catch (error) {
-          reject(networkErrorFromException(error, label));
-        }
-        return;
-      }
-      errorFromResponse(new Response(xhr.responseText || null, { status: xhr.status }), label).then(reject, reject);
+      resolve({ status: xhr.status, text: xhr.responseText });
     });
     xhr.addEventListener("error", () => {
       settle();
@@ -93,6 +91,22 @@ function uploadWithProgress(
     signal?.addEventListener("abort", onAbort);
     xhr.send(file);
   });
+}
+
+async function uploadWithProgress(
+  url: string,
+  file: File,
+  headers: Record<string, string>,
+  options: InboxUploadOptions,
+  label: string,
+): Promise<MediaAttachment> {
+  const { status, text } = await sendWithProgress("POST", url, file, headers, options, label);
+  if (status < 200 || status >= 300) throw await errorFromResponse(new Response(text || null, { status }), label);
+  try {
+    return JSON.parse(text) as MediaAttachment;
+  } catch (error) {
+    throw networkErrorFromException(error, label);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -193,13 +207,46 @@ export function createEndpointSource(options: EndpointSourceOptions): InboxSourc
       return reviveComment(await parseJsonAs<CommentResponse>(response));
     },
 
-    // A file is the body of its POST, its type the `Content-Type`.
+    // A file is the body of its POST, its type the `Content-Type` — or, with
+    // `direct`, goes straight to the storage the endpoint signs it for.
     async uploadAttachment(file: File, projectName: string, options: InboxUploadOptions): Promise<MediaAttachment> {
       const label = "Failed to upload attachment";
-      const url = withSearchParams(
-        endpoint,
-        new URLSearchParams({ projectName, clientId: options.clientId, name: file.name.slice(0, 200) || "attachment" }),
-      );
+      const name = file.name.slice(0, 200) || "attachment";
+      if (options.direct) {
+        const step = { projectName, clientId: options.clientId, name, mimeType: options.mimeType };
+        const post = async (body: Record<string, unknown>) =>
+          request(label, endpoint, {
+            method: "POST",
+            headers: await buildHeaders(true),
+            body: JSON.stringify(body),
+            ...(options.signal ? { signal: options.signal } : {}),
+          });
+        const started = await post({ upload: "start", ...step, size: file.size });
+        const { url, upload } = await parseJsonAs<DirectUpload>(started);
+        // To the storage: its signed headers only — never the endpoint's
+        // credentials, nor a custom `fetchFn` that may add them.
+        if (typeof XMLHttpRequest === "undefined") {
+          const sent = await globalThis
+            .fetch(upload.url, {
+              method: upload.method,
+              headers: upload.headers,
+              body: file,
+              ...(options.signal ? { signal: options.signal } : {}),
+            })
+            .catch((error: unknown) => {
+              throw networkErrorFromException(error, label);
+            });
+          if (!sent.ok) throw await errorFromResponse(new Response(null, { status: sent.status }), label);
+          options.onProgress?.(1);
+        } else {
+          const sent = await sendWithProgress(upload.method, upload.url, file, upload.headers, options, label);
+          if (sent.status < 200 || sent.status >= 300) {
+            throw await errorFromResponse(new Response(null, { status: sent.status }), label);
+          }
+        }
+        return parseJsonAs<MediaAttachment>(await post({ upload: "finish", ...step, url }));
+      }
+      const url = withSearchParams(endpoint, new URLSearchParams({ projectName, clientId: options.clientId, name }));
       const fileHeaders = Object.fromEntries(
         Object.entries(await buildHeaders(false)).filter(([name]) => name.toLowerCase() !== "content-type"),
       );

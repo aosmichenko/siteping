@@ -21,3 +21,6 @@ export const HTTP_STATUS_FORBIDDEN = 403;
 
 /** Status of a request rate limiting refused before the backend acted on it — safe to send again. */
 export const HTTP_STATUS_TOO_MANY_REQUESTS = 429;
+
+/** Status of a ranged read of an empty object: it has no byte 0. */
+export const HTTP_STATUS_RANGE_NOT_SATISFIABLE = 416;

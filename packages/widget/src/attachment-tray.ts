@@ -36,6 +36,8 @@ export interface AttachmentSource {
       clientId: string;
       onProgress?: (fraction: number) => void;
       signal?: AbortSignal;
+      /** Straight to the storage (`capabilities.directUpload`). */
+      direct?: boolean;
     },
   ): Promise<MediaAttachment>;
 }
@@ -291,6 +293,7 @@ export function createAttachmentTray({
             mimeType: clean.mimeType,
             clientId: clientId(),
             signal,
+            direct: source.capabilities.directUpload === true,
             onProgress: (fraction) => {
               item.bar.style.width = `${Math.round(Math.min(1, fraction) * 100)}%`;
             },

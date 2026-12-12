@@ -70,6 +70,13 @@ export function resolveMedia(media: SitepingMediaOptions | undefined, store: Sit
       "[siteping] createSitepingHandler: `media.storage` must implement `upload` and `owns` (see `createMediaStorage`).",
     );
   }
+  // Half a direct upload would sign files the handler could never check.
+  if ((typeof storage.createUpload === "function") !== (typeof storage.inspect === "function")) {
+    throw new SitepingConfigError(
+      "CONFIG_MEDIA_INVALID",
+      "[siteping] createSitepingHandler: `media.storage` must implement both `createUpload` and `inspect`, or neither.",
+    );
+  }
   const maxImageBytes = media.maxImageBytes ?? DEFAULT_MAX_IMAGE_ATTACHMENT_BYTES;
   const maxVideoBytes = media.maxVideoBytes ?? DEFAULT_MAX_VIDEO_ATTACHMENT_BYTES;
   assertByteLimit("maxImageBytes", maxImageBytes);
@@ -101,6 +108,7 @@ export function attachmentCapabilities(media: ResolvedMedia | null): AttachmentC
     maxImageBytes: media.maxImageBytes,
     maxVideoBytes: media.maxVideoBytes,
     maxPerMessage: MAX_ATTACHMENTS_PER_MESSAGE,
+    ...(typeof media.storage.createUpload === "function" && { directUpload: true }),
   };
 }
 

@@ -47,7 +47,7 @@ Il répond aux plages d'octets (`206 Partial Content`) : Safari ne lit une `<vid
 
 | Option | Par défaut | |
 |---|---|---|
-| `storage` | (obligatoire) | Un `MediaStorage` : `createMediaStorage(objectStore)`, ou le vôtre `{ upload, owns, delete? }` |
+| `storage` | (obligatoire) | Un `MediaStorage` : `createMediaStorage(objectStore)`, ou le vôtre `{ upload, owns, delete?, createUpload?, inspect? }` |
 | `mimeTypes` | tous les types ci-dessous | Les types acceptés, un sous-ensemble de `ATTACHMENT_MIME_TYPES` |
 | `maxImageBytes` | 10 Mio | Image la plus lourde |
 | `maxVideoBytes` | 100 Mio | Vidéo la plus lourde |
@@ -56,7 +56,38 @@ Il répond aux plages d'octets (`206 Partial Content`) : Safari ne lit une `<vid
 
 Types : `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` et `video/quicktime` (enregistrements d'iPhone et de macOS). Le SVG n'est jamais accepté : ouvert directement, il exécute ses scripts avec l'origine qui le sert. Un message porte au plus 6 pièces jointes (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
-Le serveur garde un envoi en mémoire le temps de le vérifier et de le stocker : une vidéo de 100 Mo coûte 100 Mo de RAM pour cette requête. Les gros envois rencontrent aussi les limites de votre plateforme : le plafond de corps de requête d'une fonction serverless (4,5 Mo sur Vercel) s'applique aussi à l'envoi. Hébergez l'endpoint vous-même, ou baissez `maxVideoBytes`, pour les vidéos.
+Le serveur garde un envoi en mémoire le temps de le vérifier et de le stocker : une vidéo de 100 Mo coûte 100 Mo de RAM pour cette requête. Les gros envois rencontrent aussi les limites de votre plateforme : le plafond de corps de requête d'une fonction serverless (4,5 Mo sur Vercel) s'applique aussi à l'envoi. Sur un bucket compatible S3, les [envois directs](#envois-directs) évitent l'un et l'autre.
+
+## Envois directs
+
+Avec `directUpload`, le navigateur envoie chaque fichier directement au bucket : l'endpoint ne fait que signer l'envoi, puis vérifier ce qui est arrivé. Aucun fichier ne passe par votre serveur : ni sa mémoire ni le plafond de corps d'une fonction serverless ne limitent la taille.
+
+```ts
+media: {
+  storage: createMediaStorage(mediaObjects, { directUpload: true }), // mediaObjects : createS3ObjectStore(…)
+},
+```
+
+1. Le client poste `{ upload: "start", projectName, clientId, name, mimeType, size }`. L'endpoint vérifie le type, la taille au regard de la limite de son genre, la politique d'accès, la migration et le budget d'envoi, puis répond avec une URL de `PUT` signée pour ce type et cette taille exacts (S3 refuse tout autre), valable 10 minutes (`directUpload: { expiresInSeconds }`, de 60 à 3600).
+2. Le navigateur y envoie le fichier en `PUT`, avec la progression.
+3. Le client poste `{ upload: "finish", …, url }`. L'endpoint lit la taille du fichier et ses premiers octets dans le bucket : un fichier vide, au-delà de la limite, ou dont les octets ne sont pas du type déclaré est supprimé et refusé. Sinon, il répond la pièce jointe.
+
+Les listes l'annoncent dans `capabilities.attachments.directUpload` ; le widget et le tableau de bord basculent d'eux-mêmes. Il faut un backend compatible S3 (AWS S3, Cloudflare R2, Backblaze B2, MinIO…) et une règle CORS sur le bucket qui laisse vos sites faire un `PUT` :
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://www.example.com"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["content-type", "cache-control"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+(AWS : bucket → Permissions → CORS. R2 : bucket → Settings → CORS policy, même JSON.) Les identifiants ont besoin de `s3:PutObject`, `s3:GetObject` et `s3:DeleteObject` sur le bucket, comme pour les envois par le serveur.
+
+Le serveur ne tient jamais les octets : il ne peut pas en retirer la position comme il le fait sur la route média. Le widget et le tableau de bord la retirent avant l'envoi (voir plus bas). Un client à vous qui poste vers une URL signée s'en passe.
 
 ## Chaque fichier appartient à un message
 

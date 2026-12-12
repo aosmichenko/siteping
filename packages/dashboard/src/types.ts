@@ -99,6 +99,11 @@ export interface InboxUploadOptions {
   onProgress?: ((fraction: number) => void) | undefined;
   /** Aborts the upload. */
   signal?: AbortSignal | undefined;
+  /**
+   * Send the file straight to the storage — when the server advertises
+   * `capabilities.attachments.directUpload` — rather than through its media route.
+   */
+  direct?: boolean | undefined;
 }
 
 /** Options accepted by `createEndpointSource`. */

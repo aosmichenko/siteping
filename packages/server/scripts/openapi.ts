@@ -34,6 +34,7 @@ import {
   attachmentSchema,
   commentCreateSchema,
   commentDeleteSchema,
+  directUploadSchema,
   feedbackCreateSchema,
   feedbackDeleteSchema,
   feedbackPatchSchema,
@@ -144,6 +145,18 @@ const attachmentCapabilities = z.object({
   maxImageBytes: z.number().int().positive(),
   maxVideoBytes: z.number().int().positive(),
   maxPerMessage: z.number().int().positive(),
+  directUpload: z.boolean().optional(),
+});
+
+// What a direct upload's `start` answers: the request to send the file with.
+const directUploadResponse = z.object({
+  url: z.url(),
+  upload: z.object({
+    method: z.literal("PUT"),
+    url: z.url(),
+    headers: z.record(z.string(), z.string()),
+    expiresAt: z.iso.datetime(),
+  }),
 });
 
 const capabilities = z.object({
@@ -193,6 +206,7 @@ export const responseSchemas = {
   feedback: feedbackResponse,
   comment: commentResponse,
   attachment: attachmentSchema,
+  directUpload: directUploadResponse,
   feedbackList: feedbackListResponse,
   error: errorResponse,
   validationError: validationErrorResponse,
@@ -225,6 +239,7 @@ function override(ctx: { zodSchema: zod.z.core.$ZodTypes; jsonSchema: JsonSchema
 function componentSchemas(): Record<string, JsonSchema> {
   const registry = z.registry<{ id: string }>();
   const [deleteOne, deleteAll] = feedbackDeleteSchema.options;
+  const [uploadStart, uploadFinish] = directUploadSchema.options;
   const components: Record<string, zod.z.core.$ZodType> = {
     FeedbackCreate: feedbackCreateSchema,
     CommentCreate: commentCreateSchema,
@@ -232,6 +247,9 @@ function componentSchemas(): Record<string, JsonSchema> {
     FeedbackDelete: deleteOne,
     FeedbackDeleteAll: deleteAll,
     CommentDelete: commentDeleteSchema,
+    DirectUploadStart: uploadStart,
+    DirectUploadFinish: uploadFinish,
+    DirectUpload: directUploadResponse,
     Feedback: feedbackResponse,
     Annotation: annotationResponse,
     Comment: commentResponse,
@@ -380,25 +398,40 @@ export function generateOpenApiDocument(): Record<string, unknown> {
             "record. A body that is an image or a video (its `Content-Type` one of the attachment types) is an " +
             "upload, with `projectName` and `name` in the query: the file's first bytes must match its type and " +
             "its size the server's limit (`capabilities.attachments`); it answers `201` with the attachment to send " +
-            `in a feedback's or a comment's \`attachments\` (at most ${MAX_ATTACHMENTS_PER_MESSAGE} per message).`,
+            `in a feedback's or a comment's \`attachments\` (at most ${MAX_ATTACHMENTS_PER_MESSAGE} per message). ` +
+            "When `capabilities.attachments.directUpload` is true, a file may go straight to the storage instead: a " +
+            'JSON body `{ upload: "start", projectName, clientId, name, mimeType, size }` answers `201` with the ' +
+            'signed request to send it with (`DirectUpload`); once sent, `{ upload: "finish", …, url }` checks what ' +
+            "arrived and answers `201` with the attachment.",
           parameters: uploadParameters(),
           requestBody: {
             required: true,
             content: {
               ...json({
-                oneOf: [{ ...ref("FeedbackCreate"), not: { required: ["feedbackId"] } }, ref("CommentCreate")],
+                oneOf: [
+                  {
+                    ...ref("FeedbackCreate"),
+                    not: { anyOf: [{ required: ["feedbackId"] }, { required: ["upload"] }] },
+                  },
+                  ref("CommentCreate"),
+                  ref("DirectUploadStart"),
+                  ref("DirectUploadFinish"),
+                ],
               }),
               ...fileBodies(),
             },
           },
           responses: {
             "201": {
-              description: "The feedback (fresh or replayed), the comment, or the uploaded attachment.",
+              description:
+                "The feedback (fresh or replayed), the comment, the uploaded attachment, or a direct upload's signed request.",
               headers: protocolHeader,
-              content: json({ oneOf: [ref("Feedback"), ref("Comment"), ref("Attachment")] }),
+              content: json({ oneOf: [ref("Feedback"), ref("Comment"), ref("Attachment"), ref("DirectUpload")] }),
             },
             ...withBody,
-            "404": response("Comment: the feedback does not exist in this project."),
+            "404": response(
+              "Comment: the feedback does not exist in this project. Direct upload `finish`: the file has not arrived.",
+            ),
             "409": response(
               "Feedback: its `clientId` is already used by another project. Comment: the thread holds " +
                 `${MAX_COMMENTS_PER_FEEDBACK} \`client\` comments, or the comment's \`clientId\` is already used ` +
@@ -406,7 +439,8 @@ export function generateOpenApiDocument(): Record<string, unknown> {
             ),
             "422": shared("ValueTooLong"),
             "501": response(
-              "Comment: the store behind the endpoint keeps no comments. Upload: the handler has no media storage.",
+              "Comment: the store behind the endpoint keeps no comments. Upload: the handler has no media storage. " +
+                "Direct upload: the storage does not sign uploads.",
             ),
             "503": response(
               "Upload, or a feedback or a comment carrying attachments: the database lacks the attachments columns " +
@@ -493,7 +527,7 @@ export function generateOpenApiDocument(): Record<string, unknown> {
         ValueTooLong: response("A value is longer than the store's column holds: not worth a retry."),
         TooManyRequests: {
           description:
-            "An upload past the media route's budget (`media.uploadLimit`), with `Retry-After`. Otherwise never " +
+            "An upload (or a direct upload's `start`) past the budget (`media.uploadLimit`), with `Retry-After`. Otherwise never " +
             "sent by `@siteping/server`, which leaves rate limiting to the platform: a limiter in front of it may. " +
             "Clients retry after `Retry-After`.",
           headers: {

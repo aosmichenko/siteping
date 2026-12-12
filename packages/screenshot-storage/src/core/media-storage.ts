@@ -1,5 +1,5 @@
-import type { MediaStorage } from "@siteping/core";
-import { ATTACHMENT_MIME_TYPES } from "@siteping/core/attachments";
+import type { AttachmentMimeType, MediaStorage } from "@siteping/core";
+import { ATTACHMENT_MIME_TYPES, MEDIA_SIGNATURE_BYTES } from "@siteping/core/attachments";
 import { DEFAULT_MEDIA_KEY_PREFIX, KEY_EXTENSION_PATTERN, KEY_RANDOM_BYTES } from "../constants/screenshots.js";
 import { assertKeyableContentTypes, assertKeyPrefix, keyExtensionFor } from "./generated-key.js";
 import { safeWarn } from "./logger.js";
@@ -25,6 +25,46 @@ export interface MediaStorageOptions {
    * `ScreenshotStorageOptions.onUncertainUpload`.
    */
   onUncertainUpload?: UncertainUploadHook | undefined;
+  /**
+   * Let browsers send files straight to the backend rather than through
+   * your server (`MediaStorage.createUpload`): no request body cap of a
+   * serverless host (4.5 MB on Vercel) applies, and no file is held in the
+   * server's memory. Needs a backend that signs uploads — an S3-compatible
+   * bucket — whose CORS rules allow a `PUT` from your sites' origins.
+   *
+   * `true` signs each upload for {@link DEFAULT_DIRECT_UPLOAD_EXPIRES_IN_SECONDS}
+   * seconds, the time the browser has to start sending it;
+   * `{ expiresInSeconds }` sets it, from 60 to 3600. Defaults to `false`.
+   */
+  directUpload?: boolean | { expiresInSeconds?: number | undefined } | undefined;
+}
+
+/** How long a direct upload is signed for, by default: 10 minutes to start sending it. */
+export const DEFAULT_DIRECT_UPLOAD_EXPIRES_IN_SECONDS = 600;
+const DIRECT_UPLOAD_EXPIRES_IN_RANGE = [60, 3600] as const;
+
+/** Seconds each direct upload is signed for, or `null` when they are off. */
+function directUploadExpiry(
+  objectStore: ScreenshotObjectStore,
+  directUpload: MediaStorageOptions["directUpload"],
+): number | null {
+  if (!directUpload) return null;
+  if (typeof objectStore.presignPut !== "function" || typeof objectStore.peek !== "function") {
+    throw new Error(
+      `[siteping] createMediaStorage: directUpload needs a backend that signs uploads (an S3-compatible bucket); ${objectStore.name} does not`,
+    );
+  }
+  const seconds =
+    directUpload === true
+      ? DEFAULT_DIRECT_UPLOAD_EXPIRES_IN_SECONDS
+      : (directUpload.expiresInSeconds ?? DEFAULT_DIRECT_UPLOAD_EXPIRES_IN_SECONDS);
+  const [min, max] = DIRECT_UPLOAD_EXPIRES_IN_RANGE;
+  if (!Number.isInteger(seconds) || seconds < min || seconds > max) {
+    throw new Error(
+      `[siteping] createMediaStorage: directUpload.expiresInSeconds must be an integer from ${min} to ${max}, got ${seconds}`,
+    );
+  }
+  return seconds;
 }
 
 /** Hex characters of a media key's binding to its message, then of its random part. */
@@ -96,10 +136,16 @@ const defaultLogger: ScreenshotStorageLogger = {
  */
 export function createMediaStorage(
   objectStore: ScreenshotObjectStore,
-  { keyPrefix = DEFAULT_MEDIA_KEY_PREFIX, logger = defaultLogger, onUncertainUpload }: MediaStorageOptions = {},
+  {
+    keyPrefix = DEFAULT_MEDIA_KEY_PREFIX,
+    logger = defaultLogger,
+    onUncertainUpload,
+    directUpload,
+  }: MediaStorageOptions = {},
 ): MediaStorage {
   assertKeyPrefix(keyPrefix, "createMediaStorage");
   assertKeyableContentTypes(ATTACHMENT_MIME_TYPES);
+  const directUploadSeconds = directUploadExpiry(objectStore, directUpload);
   const reclaimUncertainUpload = createUncertainUploadReclaimer({ objectStore, logger, onUncertainUpload });
 
   const keyOf = (url: string): string | null => {
@@ -112,10 +158,14 @@ export function createMediaStorage(
     return key !== null && isGeneratedMediaKey(key, keyPrefix) ? key : null;
   };
 
+  const newKey = async (mimeType: AttachmentMimeType, clientId: string): Promise<string> => {
+    const random = hex(crypto.getRandomValues(new Uint8Array(KEY_RANDOM_BYTES)));
+    return `${keyPrefix}${await bindingOf(clientId)}${random}.${keyExtensionFor(mimeType)}`;
+  };
+
   return {
     async upload(bytes, { mimeType, clientId }) {
-      const random = hex(crypto.getRandomValues(new Uint8Array(KEY_RANDOM_BYTES)));
-      const key = `${keyPrefix}${await bindingOf(clientId)}${random}.${keyExtensionFor(mimeType)}`;
+      const key = await newKey(mimeType, clientId);
       const url = objectStore.urlFor(key);
       try {
         await objectStore.put({ key, bytes, contentType: mimeType });
@@ -140,6 +190,31 @@ export function createMediaStorage(
         for await (const { key, storedAt } of list(keyPrefix)) {
           if (isGeneratedMediaKey(key, keyPrefix)) yield { url: objectStore.urlFor(key), storedAt };
         }
+      },
+    }),
+
+    ...(directUploadSeconds !== null && {
+      async createUpload({ mimeType, size, clientId }) {
+        const presignPut = objectStore.presignPut?.bind(objectStore);
+        if (!presignPut) throw new Error(`[siteping] ${objectStore.name}: no presignPut`);
+        const key = await newKey(mimeType, clientId);
+        const signed = await presignPut({ key, contentType: mimeType, contentLength: size }, directUploadSeconds);
+        return {
+          url: objectStore.urlFor(key),
+          upload: {
+            method: "PUT" as const,
+            url: signed.url,
+            headers: signed.headers,
+            expiresAt: new Date(Date.now() + directUploadSeconds * 1000).toISOString(),
+          },
+        };
+      },
+
+      async inspect(url) {
+        const key = keyOf(url);
+        const peek = objectStore.peek?.bind(objectStore);
+        if (key === null || !peek) return null;
+        return peek(key, MEDIA_SIGNATURE_BYTES);
       },
     }),
 

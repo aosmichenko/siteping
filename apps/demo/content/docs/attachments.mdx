@@ -47,7 +47,7 @@ It answers byte ranges (`206 Partial Content`): Safari plays a `<video>` only fr
 
 | Option | Default | |
 |---|---|---|
-| `storage` | (required) | A `MediaStorage`: `createMediaStorage(objectStore)`, or your own `{ upload, owns, delete? }` |
+| `storage` | (required) | A `MediaStorage`: `createMediaStorage(objectStore)`, or your own `{ upload, owns, delete?, createUpload?, inspect? }` |
 | `mimeTypes` | every type below | The types accepted, a subset of `ATTACHMENT_MIME_TYPES` |
 | `maxImageBytes` | 10 MiB | Largest image |
 | `maxVideoBytes` | 100 MiB | Largest video |
@@ -56,7 +56,38 @@ It answers byte ranges (`206 Partial Content`): Safari plays a `<video>` only fr
 
 Types: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` and `video/quicktime` (iPhone and macOS recordings). SVG is never accepted: opened directly, it runs scripts with the origin that serves it. A message carries at most 6 attachments (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
-The server holds an upload in memory while it checks and stores it: a 100 MB video costs 100 MB of RAM for that request. Large uploads also meet your platform's limits: a serverless function's request body cap (4.5 MB on Vercel) applies to the upload too. Self-host the endpoint, or lower `maxVideoBytes`, for videos.
+The server holds an upload in memory while it checks and stores it: a 100 MB video costs 100 MB of RAM for that request. Large uploads also meet your platform's limits: a serverless function's request body cap (4.5 MB on Vercel) applies to the upload too. Over an S3-compatible bucket, [direct uploads](#direct-uploads) avoid both.
+
+## Direct uploads
+
+With `directUpload`, the browser sends each file straight to the bucket: the endpoint only signs the upload, then checks what arrived. No file passes through your server, so neither its memory nor a serverless body cap limits the size.
+
+```ts
+media: {
+  storage: createMediaStorage(mediaObjects, { directUpload: true }), // mediaObjects: createS3ObjectStore(…)
+},
+```
+
+1. The client posts `{ upload: "start", projectName, clientId, name, mimeType, size }`. The endpoint checks the type, the size against its kind's limit, the access policy, the migration and the upload budget, then answers with a `PUT` URL signed for that exact type and size (S3 refuses any other), valid 10 minutes (`directUpload: { expiresInSeconds }`, 60 to 3600).
+2. The browser `PUT`s the file there, with progress.
+3. The client posts `{ upload: "finish", …, url }`. The endpoint reads the file's size and first bytes from the bucket: an empty file, one over the limit, or bytes that are not the declared type are deleted and refused. Otherwise it answers the attachment.
+
+Lists advertise it as `capabilities.attachments.directUpload`; the widget and the dashboard switch on their own. It needs an S3-compatible backend (AWS S3, Cloudflare R2, Backblaze B2, MinIO…) and a CORS rule on the bucket letting your sites `PUT`:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://www.example.com"],
+    "AllowedMethods": ["PUT"],
+    "AllowedHeaders": ["content-type", "cache-control"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+(AWS: bucket → Permissions → CORS. R2: bucket → Settings → CORS policy, same JSON.) The credentials need `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket, as for uploads through the server.
+
+The server never holds the bytes, so it cannot strip their location as it does on the media route: the widget and the dashboard strip it before sending (see below). A client of your own posting to a signed URL skips that.
 
 ## Each file belongs to one message
 

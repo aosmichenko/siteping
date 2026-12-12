@@ -6,6 +6,7 @@ export type {
   AttachmentKind,
   AttachmentMimeType,
   AttachmentScope,
+  DirectUpload,
   MediaAttachment,
   MediaStorage,
 } from "./attachments.js";

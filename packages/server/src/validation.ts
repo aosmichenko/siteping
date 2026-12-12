@@ -232,6 +232,29 @@ export const mediaUploadQuerySchema = z.object({
   name: z.string().trim().min(1).max(ATTACHMENT_NAME_MAX_LENGTH).default("attachment"),
 });
 
+// A direct upload (`MediaStorage.createUpload`), in two steps: `start` signs
+// an upload of the declared type and size, which the client then sends to
+// the storage itself; `finish` checks what arrived and answers the attachment.
+const directUploadTargetSchema = {
+  projectName: z.string().min(1).max(PROJECT_NAME_MAX_LENGTH),
+  clientId: clientIdSchema,
+  name: z.string().trim().min(1).max(ATTACHMENT_NAME_MAX_LENGTH).default("attachment"),
+  mimeType: z.string().min(1).max(200),
+};
+
+export const directUploadSchema = z.discriminatedUnion("upload", [
+  z.object({
+    upload: z.literal("start"),
+    ...directUploadTargetSchema,
+    size: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  }),
+  z.object({
+    upload: z.literal("finish"),
+    ...directUploadTargetSchema,
+    url: z.url({ protocol: /^https?$/ }).max(ATTACHMENT_URL_MAX_LENGTH),
+  }),
+]);
+
 export const commentDeleteSchema = z.object({
   projectName: z.string().min(1).max(PROJECT_NAME_MAX_LENGTH),
   feedbackId: recordIdSchema,

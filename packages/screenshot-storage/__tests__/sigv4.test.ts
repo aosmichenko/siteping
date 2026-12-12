@@ -2,7 +2,7 @@ import { Sha256 } from "@aws-crypto/sha256-js";
 import { SignatureV4 } from "@smithy/signature-v4";
 import { describe, expect, it } from "vitest";
 import { createS3ObjectStore } from "../src/backends/s3.js";
-import { sha256Hex, signS3Request } from "../src/backends/sigv4.js";
+import { presignS3Request, sha256Hex, signS3Request } from "../src/backends/sigv4.js";
 import { createFakeS3 } from "./fake-backends.js";
 
 // The cases of the first suite are checked against the AWS SDK's own signer (@smithy/signature-v4).
@@ -231,5 +231,64 @@ describe("createS3ObjectStore — signing clock", () => {
     ]);
     expect(fake.requests[0]?.headers.get("authorization")).toContain("/20260927/auto/s3/aws4_request");
     expect(clockReads).toBe(2);
+  });
+});
+
+describe("presignS3Request", () => {
+  it("signs AWS's published presigned-URL example", async () => {
+    const url = await presignS3Request(
+      {
+        method: "GET",
+        url: new URL("https://examplebucket.s3.amazonaws.com/test.txt"),
+        headers: {},
+        expiresInSeconds: 86400,
+      },
+      { accessKeyId: "AKIAIOSFODNN7EXAMPLE", secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY" },
+      "us-east-1",
+      new Date("2013-05-24T00:00:00Z"),
+    );
+    expect(url.searchParams.get("X-Amz-SignedHeaders")).toBe("host");
+    expect(url.searchParams.get("X-Amz-Credential")).toBe("AKIAIOSFODNN7EXAMPLE/20130524/us-east-1/s3/aws4_request");
+    expect(url.searchParams.get("X-Amz-Signature")).toBe(
+      "aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404",
+    );
+  });
+
+  it.each([
+    ["long-term credentials", undefined],
+    ["temporary credentials, the session token signed in the query", "IQoJb3JpZ2luX2VjE+/token=="],
+  ])("matches the AWS SDK's presigner for a PUT with signed type and length — %s", async (_name, sessionToken) => {
+    const url = new URL("https://account.r2.cloudflarestorage.com/media/siteping-media-0a1b.mp4");
+    const headers = { "content-type": "video/mp4", "content-length": "7340032" };
+    const ours = await presignS3Request(
+      { method: "PUT", url, headers, expiresInSeconds: 600 },
+      { ...credentials, ...(sessionToken ? { sessionToken } : {}) },
+      "auto",
+      signingDate,
+    );
+    const signer = new SignatureV4({
+      credentials: { ...credentials, ...(sessionToken ? { sessionToken } : {}) },
+      region: "auto",
+      service: "s3",
+      sha256: Sha256,
+      uriEscapePath: false,
+    });
+    // As S3's presigner calls it: an unsigned payload, named by a header the
+    // SDK reads for the canonical request but neither signs nor moves to the query.
+    const unsigned = new Set(["x-amz-content-sha256"]);
+    const reference = await signer.presign(
+      {
+        method: "PUT",
+        protocol: url.protocol,
+        hostname: url.hostname,
+        path: url.pathname,
+        query: {},
+        headers: { host: url.host, ...headers, "x-amz-content-sha256": "UNSIGNED-PAYLOAD" },
+      },
+      { signingDate, expiresIn: 600, unsignableHeaders: unsigned, unhoistableHeaders: unsigned },
+    );
+    expect(ours.searchParams.get("X-Amz-SignedHeaders")).toBe(reference.query?.["X-Amz-SignedHeaders"]);
+    expect(ours.searchParams.get("X-Amz-Security-Token")).toBe(reference.query?.["X-Amz-Security-Token"] ?? null);
+    expect(ours.searchParams.get("X-Amz-Signature")).toBe(reference.query?.["X-Amz-Signature"]);
   });
 });

@@ -64,6 +64,26 @@ function toAmzDate(date: Date): string {
     .replace(/\.\d{3}/, "");
 }
 
+function credentialScope(dateStamp: string, region: string): string {
+  return `${dateStamp}/${region}/${S3_SERVICE}/${SIGV4_SCOPE_TERMINATOR}`;
+}
+
+/** The hex SigV4 signature of a canonical request. */
+async function signatureOf(
+  canonicalRequest: string,
+  amzDate: string,
+  scope: string,
+  credentials: SigV4Credentials,
+  region: string,
+): Promise<string> {
+  const stringToSign = [SIGV4_ALGORITHM, amzDate, scope, await sha256Hex(canonicalRequest)].join("\n");
+  const dateKey = await hmac(textEncoder.encode(`AWS4${credentials.secretAccessKey}`), amzDate.slice(0, 8));
+  const regionKey = await hmac(dateKey, region);
+  const serviceKey = await hmac(regionKey, S3_SERVICE);
+  const signingKey = await hmac(serviceKey, SIGV4_SCOPE_TERMINATOR);
+  return toHex(await hmac(signingKey, stringToSign));
+}
+
 /**
  * Sign a request with AWS Signature Version 4 (header-based) using WebCrypto
  * only. Returns every header to send, `Authorization` included.
@@ -100,18 +120,65 @@ export async function signS3Request(
     signedHeaders,
     request.payloadHash,
   ].join("\n");
-  const scope = `${dateStamp}/${region}/${S3_SERVICE}/${SIGV4_SCOPE_TERMINATOR}`;
-  const stringToSign = [SIGV4_ALGORITHM, amzDate, scope, await sha256Hex(canonicalRequest)].join("\n");
-
-  const dateKey = await hmac(textEncoder.encode(`AWS4${credentials.secretAccessKey}`), dateStamp);
-  const regionKey = await hmac(dateKey, region);
-  const serviceKey = await hmac(regionKey, S3_SERVICE);
-  const signingKey = await hmac(serviceKey, SIGV4_SCOPE_TERMINATOR);
-  const signature = toHex(await hmac(signingKey, stringToSign));
+  const scope = credentialScope(dateStamp, region);
+  const signature = await signatureOf(canonicalRequest, amzDate, scope, credentials, region);
 
   const { host: _host, ...sendableHeaders } = headers;
   return {
     ...sendableHeaders,
     authorization: `${SIGV4_ALGORITHM} Credential=${credentials.accessKeyId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${signature}`,
   };
+}
+
+export interface SigV4PresignRequest {
+  method: string;
+  url: URL;
+  /**
+   * Headers the request must carry, with these exact values, signed besides
+   * `host`: S3 refuses the request when one is missing or differs.
+   */
+  headers: Record<string, string>;
+  /** How long the URL is valid, in seconds (1 to 604800, a week). */
+  expiresInSeconds: number;
+}
+
+/**
+ * Sign a request with AWS Signature Version 4 in its query string — a
+ * "presigned" URL: whoever holds it may send that request, with exactly the
+ * signed headers, until it expires. The body is not signed
+ * (`UNSIGNED-PAYLOAD`): sign `content-length` to bound it. Temporary
+ * credentials' session token goes in the query, signed.
+ *
+ * @param signingDate - Instant the signature is valid from (see {@link signS3Request}).
+ */
+export async function presignS3Request(
+  request: SigV4PresignRequest,
+  credentials: SigV4Credentials,
+  region: string,
+  signingDate: Date,
+): Promise<URL> {
+  const amzDate = toAmzDate(signingDate);
+  const scope = credentialScope(amzDate.slice(0, 8), region);
+  const headers: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(request.headers).map(([name, value]) => [name.toLowerCase(), value])),
+    host: request.url.host,
+  };
+  const signedHeaderNames = Object.keys(headers).sort();
+  const url = new URL(request.url);
+  url.searchParams.set("X-Amz-Algorithm", SIGV4_ALGORITHM);
+  url.searchParams.set("X-Amz-Credential", `${credentials.accessKeyId}/${scope}`);
+  url.searchParams.set("X-Amz-Date", amzDate);
+  url.searchParams.set("X-Amz-Expires", String(request.expiresInSeconds));
+  if (credentials.sessionToken) url.searchParams.set("X-Amz-Security-Token", credentials.sessionToken);
+  url.searchParams.set("X-Amz-SignedHeaders", signedHeaderNames.join(";"));
+  const canonicalRequest = [
+    request.method.toUpperCase(),
+    canonicalUri(url),
+    canonicalQuery(url),
+    signedHeaderNames.map((name) => `${name}:${String(headers[name]).trim().replace(/\s+/g, " ")}\n`).join(""),
+    signedHeaderNames.join(";"),
+    "UNSIGNED-PAYLOAD",
+  ].join("\n");
+  url.searchParams.set("X-Amz-Signature", await signatureOf(canonicalRequest, amzDate, scope, credentials, region));
+  return url;
 }

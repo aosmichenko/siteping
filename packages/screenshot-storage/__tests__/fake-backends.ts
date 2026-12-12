@@ -165,12 +165,48 @@ export function createFakeS3({
     return signed.headers.authorization === request.headers.get("authorization");
   };
 
+  /**
+   * A presigned request (signature in the query), checked against the AWS
+   * SDK's own presigner over the headers the request actually carries —
+   * the body's real length as `content-length`, as a browser sends it — so
+   * a body of another size or type than signed fails, as on S3.
+   */
+  const isAuthenticPresigned = async (request: Request, url: URL, body: Uint8Array): Promise<boolean> => {
+    const amzDate = url.searchParams.get("X-Amz-Date") ?? "";
+    const signingDate = new Date(
+      `${amzDate.slice(0, 4)}-${amzDate.slice(4, 6)}-${amzDate.slice(6, 8)}T${amzDate.slice(9, 11)}:${amzDate.slice(11, 13)}:${amzDate.slice(13, 15)}Z`,
+    );
+    const expiresIn = Number(url.searchParams.get("X-Amz-Expires"));
+    if (!(signingDate.getTime() + expiresIn * 1000 > Date.now())) return false;
+    const signedNames = (url.searchParams.get("X-Amz-SignedHeaders") ?? "").split(";");
+    const actual: Record<string, string> = { host: url.host, "content-length": String(body.length) };
+    request.headers.forEach((value, name) => {
+      actual[name] = value;
+    });
+    const headers = Object.fromEntries(signedNames.map((name) => [name, actual[name] ?? ""]));
+    const query = Object.fromEntries([...url.searchParams].filter(([name]) => !name.startsWith("X-Amz-")));
+    const unsigned = new Set(["x-amz-content-sha256"]);
+    const presigned = await signer.presign(
+      {
+        method: request.method,
+        protocol: url.protocol,
+        hostname: url.hostname,
+        path: url.pathname,
+        query,
+        headers: { ...headers, "x-amz-content-sha256": "UNSIGNED-PAYLOAD" },
+      },
+      { signingDate, expiresIn, unsignableHeaders: unsigned, unhoistableHeaders: unsigned },
+    );
+    return presigned.query?.["X-Amz-Signature"] === url.searchParams.get("X-Amz-Signature");
+  };
+
   const fakeFetch: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
     const url = new URL(request.url);
     requests.push({ method: request.method, url, headers: request.headers });
     const body = new Uint8Array(await request.arrayBuffer());
-    if (!(await isAuthentic(request, url, body))) {
+    const presigned = url.searchParams.has("X-Amz-Signature");
+    if (presigned ? !(await isAuthenticPresigned(request, url, body)) : !(await isAuthentic(request, url, body))) {
       // Like S3, echo the canonical request it computed: the signed headers, session token included.
       const canonicalHeaders: string[] = [];
       request.headers.forEach((value, name) => {
@@ -183,7 +219,7 @@ export function createFakeS3({
         { status: 403 },
       );
     }
-    if (request.headers.get("x-amz-content-sha256") !== (await sha256Hex(body))) {
+    if (!presigned && request.headers.get("x-amz-content-sha256") !== (await sha256Hex(body))) {
       return new Response(
         "<Error><Code>XAmzContentSHA256Mismatch</Code><Message>The provided 'x-amz-content-sha256' header does " +
           "not match what was computed.</Message></Error>",
@@ -235,6 +271,23 @@ export function createFakeS3({
         });
       }
       if (!object) return new Response("<Error><Code>NoSuchKey</Code></Error>", { status: 404 });
+      // `Range: bytes=<first>-<last>`, as S3 answers it.
+      const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get("range") ?? "");
+      if (range) {
+        const size = object.bytes.length;
+        const first = Number(range[1]);
+        if (first >= size) {
+          return new Response("<Error><Code>InvalidRange</Code></Error>", {
+            status: 416,
+            headers: { "content-range": `bytes */${size}` },
+          });
+        }
+        const last = Math.min(Number(range[2]), size - 1);
+        return new Response(object.bytes.slice(first, last + 1) as Uint8Array<ArrayBuffer>, {
+          status: 206,
+          headers: { "content-type": object.contentType, "content-range": `bytes ${first}-${last}/${size}` },
+        });
+      }
       return new Response(object.bytes as Uint8Array<ArrayBuffer>, { headers: { "content-type": object.contentType } });
     }
     if (request.method === "DELETE") {

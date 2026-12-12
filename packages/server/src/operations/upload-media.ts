@@ -14,6 +14,28 @@ interface UploadMediaDependencies<Principal> {
   pipeline: Pipeline<Principal>;
 }
 
+/**
+ * `null` when the upload budget lets `bytes` more through for the project,
+ * its `429` (with `Retry-After`) otherwise. The project side is not counted.
+ */
+export async function budgetRefusal<Principal>(
+  scope: Scope<Principal>,
+  media: ResolvedMedia,
+  pipeline: Pipeline<Principal>,
+  projectName: string,
+  bytes: number,
+): Promise<Response | null> {
+  if (!media.uploadLimit || (await pipeline.canCommentAsTeam(scope, projectName))) return null;
+  const key = await media.uploadLimit.key(scope.context.request, projectName);
+  const retryAfterMs = await media.uploadLimit.limiter.take(key, bytes);
+  if (retryAfterMs === null) return null;
+  return pipeline.json(
+    scope,
+    { error: ERROR_MESSAGES.tooManyUploads },
+    { status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil(retryAfterMs / 1000))) } },
+  );
+}
+
 /** The upload query's parameters, as raw strings — everything else is ignored. */
 function readUploadQuery(request: Request): Record<string, string> {
   const searchParams = new URL(request.url).searchParams;
@@ -58,20 +80,11 @@ export function uploadMediaOperation<Principal>({
 
       const maxBytes = maxBytesFor(media, mimeType);
       // The budget, before any byte is read: what the upload announces, or the
-      // most it may be. The project side is not counted.
-      if (media.uploadLimit && !(await pipeline.canCommentAsTeam(scope, projectName))) {
-        const declared = Number(request.headers.get("Content-Length"));
-        const announced = Number.isSafeInteger(declared) && declared > 0 ? Math.min(declared, maxBytes) : maxBytes;
-        const key = await media.uploadLimit.key(request, projectName);
-        const retryAfterMs = await media.uploadLimit.limiter.take(key, announced);
-        if (retryAfterMs !== null) {
-          return pipeline.json(
-            scope,
-            { error: ERROR_MESSAGES.tooManyUploads },
-            { status: 429, headers: { "Retry-After": String(Math.max(1, Math.ceil(retryAfterMs / 1000))) } },
-          );
-        }
-      }
+      // most it may be.
+      const declared = Number(request.headers.get("Content-Length"));
+      const announced = Number.isSafeInteger(declared) && declared > 0 ? Math.min(declared, maxBytes) : maxBytes;
+      const overBudget = await budgetRefusal(scope, media, pipeline, projectName, announced);
+      if (overBudget) return overBudget;
 
       const bytes = await pipeline.readBytes(scope, maxBytes);
       if (bytes === null) return pipeline.error(scope, 413, ERROR_MESSAGES.attachmentTooLarge);
