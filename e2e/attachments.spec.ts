@@ -312,8 +312,8 @@ test.describe("Attachments", () => {
     browserName,
   }, testInfo) => {
     const project = projectFor(testInfo);
-    // Headless WebKit shares a mock screen for real — and enforces Safari's
-    // rule that a page asks for it from within the click. Chromium's and
+    // Headless WebKit on macOS shares a mock screen for real — and enforces
+    // Safari's rule that a page asks for it from within the click. Chromium's and
     // Firefox's pickers cannot be driven: what they would share is an
     // animated canvas. MediaRecorder, the upload and playback are real.
     if (browserName !== "webkit") {
@@ -368,6 +368,13 @@ test.describe("Attachments", () => {
         .map((v) => ({ rule: v.id, targets: v.nodes.map((n) => `${n.target.join(",")} ${n.html}`) }));
     };
     const record = page.getByRole("button", { name: "Record the screen as a video" });
+    // A browser that cannot record (Playwright's WebKit on Linux has no
+    // MediaRecorder) gets no Record button, Attach only.
+    if (!(await page.evaluate(() => typeof MediaRecorder === "function"))) {
+      await expect(page.getByRole("button", { name: "Attach images or videos" })).toBeVisible();
+      await expect(record).toHaveCount(0);
+      return;
+    }
     await expect(record).toBeVisible();
     expect(await formViolations()).toEqual([]);
     await record.click();

@@ -115,8 +115,11 @@ describe("createMediaStorage", () => {
     });
 
     it("lists nothing in a directory that does not exist yet", async () => {
+      // Under a fresh private directory: a fixed path in the shared temp
+      // directory is one another user could create first.
+      directory = await mkdtemp(join(tmpdir(), "siteping-media-"));
       const objects = createFilesystemObjectStore({
-        directory: join(tmpdir(), "siteping-none-xyz"),
+        directory: join(directory, "not-created-yet"),
         publicBaseUrl: BASE,
       });
       const listed = [];

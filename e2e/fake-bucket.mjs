@@ -42,7 +42,7 @@ export function startFakeBucket({ port, bucket, region, accessKeyId, secretAcces
       `${amzDate.slice(0, 4)}-${amzDate.slice(4, 6)}-${amzDate.slice(6, 8)}T${amzDate.slice(9, 11)}:${amzDate.slice(11, 13)}:${amzDate.slice(13, 15)}Z`,
     );
 
-  async function presignedIsAuthentic(req, url, body) {
+  async function presignedSignatureMatches(req, url, body) {
     const signingDate = dateOf(url.searchParams.get("X-Amz-Date") ?? "");
     const expiresIn = Number(url.searchParams.get("X-Amz-Expires"));
     if (!(signingDate.getTime() + expiresIn * 1000 > Date.now())) return false;
@@ -66,7 +66,7 @@ export function startFakeBucket({ port, bucket, region, accessKeyId, secretAcces
     return presigned.query?.["X-Amz-Signature"] === url.searchParams.get("X-Amz-Signature");
   }
 
-  async function headerSignedIsAuthentic(req, url, body) {
+  async function headerSignatureMatches(req, url, body) {
     const authorization = req.headers.authorization;
     if (!authorization) return false;
     const headers = { host: url.host };
@@ -118,7 +118,7 @@ export function startFakeBucket({ port, bucket, region, accessKeyId, secretAcces
     }
     // ListObjectsV2, one page: the sweep of unattached uploads lists the bucket.
     if (req.method === "GET" && url.pathname === `/${bucket}` && url.searchParams.get("list-type") === "2") {
-      if (!(await headerSignedIsAuthentic(req, url, body))) {
+      if (!(await headerSignatureMatches(req, url, body))) {
         res.writeHead(403).end();
         return;
       }
@@ -141,8 +141,8 @@ export function startFakeBucket({ port, bucket, region, accessKeyId, secretAcces
 
     if (req.method === "PUT") {
       const authentic = url.searchParams.has("X-Amz-Signature")
-        ? await presignedIsAuthentic(req, url, body)
-        : await headerSignedIsAuthentic(req, url, body);
+        ? await presignedSignatureMatches(req, url, body)
+        : await headerSignatureMatches(req, url, body);
       if (!authentic) {
         res.writeHead(403, { ...cors(req), "Content-Type": "application/xml" });
         res.end("<Error><Code>SignatureDoesNotMatch</Code></Error>");
@@ -158,7 +158,7 @@ export function startFakeBucket({ port, bucket, region, accessKeyId, secretAcces
       return;
     }
     if (req.method === "DELETE") {
-      if (!(await headerSignedIsAuthentic(req, url, body))) {
+      if (!(await headerSignatureMatches(req, url, body))) {
         res.writeHead(403).end();
         return;
       }
