@@ -12,7 +12,7 @@ export default [
   {
     name: "ESM first load (index.js + static chunks)",
     path: firstLoad(dir, "dist/index.js"),
-    // 51.5 → 53.2 kB with attachments: the feedback form's wiring, the upload hook, the English strings.
+    // 51.5 → 53.5 kB with attachments: the feedback form's wiring, the upload hook, the English strings.
     // The tray, the gallery and the helpers they share load with the panel or the first picked file.
     limit: "54.5 KB",
     gzip: true,
@@ -20,8 +20,8 @@ export default [
   {
     name: "React entry first load (react.js + static imports)",
     path: firstLoad(dir, "dist/react.js"),
-    // 52.1 → 53.8 kB with attachments, as the ESM entry.
-    limit: "55 KB",
+    // 52.1 → 54.1 kB with attachments, as the ESM entry.
+    limit: "55.5 KB",
     gzip: true,
   },
   {
