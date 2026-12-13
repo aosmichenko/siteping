@@ -113,7 +113,8 @@ Rate limiting is not handled here: apply it in your framework or reverse proxy, 
 | `redactUnauthenticatedEmails` | `boolean` | `true` | See [what responses expose](#what-responses-expose) |
 | `access` | `SitepingAccessControl` | — | Your own authentication instead of the four options above — see [custom access](#custom-access) |
 | `allowedOrigins` | `string[]` | — | Exact-match CORS allowlist. **No wildcard support** — `["*"]` matches nothing; unset means no CORS headers at all. Listed origins may send `Content-Type`, `Authorization`, and any custom header their preflight asks for (e.g. from the widget's `headers` option) |
-| `maxBodyBytes` | `number` | 4 MiB | Largest request body, in bytes — twice the largest submission the validation accepts. A longer one answers `413` before any of it is parsed |
+| `maxBodyBytes` | `number` | 4 MiB | Largest JSON request body, in bytes — twice the largest submission the validation accepts. A longer one answers `413` before any of it is parsed. An upload's limit is its kind's, under `media` |
+| `media` | `SitepingMediaOptions` | — | Images and videos on feedbacks and replies: where the files go, which types and sizes, the upload budget, the clean-up — see [attachments](/docs/attachments#media-options) |
 | `webhooks` | `WebhookConfig \| WebhookConfig[]` | — | Fire on each new feedback, and on the [events](#events) each one opts into — see [webhooks](#webhooks) |
 | `waitUntil` | `(promise) => void` | — | Keeps webhook deliveries alive after the response on serverless and edge runtimes — see [webhooks](#webhooks) |
 | `beforeCreate` | `(input, context) => input` | — | Rewrite a submission before it is stored — see [extension points](#extension-points) |
@@ -147,6 +148,7 @@ createSitepingHandler({
 | `CONFIG_OWNERSHIP_CHECK_MISSING` | `access.authorize` over a store without `verifyProjectOwnership` |
 | `CONFIG_WEBHOOK_TIMEOUT_INVALID` | A webhook `timeoutMs` no timer holds (the message names the webhook by its origin only) |
 | `CONFIG_API_KEY_REQUIRED` | `NODE_ENV=production` without `apiKey`, `access` or `requireAuthForDestructive: false` |
+| `CONFIG_MEDIA_INVALID` | `media` over a store that keeps no attachments (no `attachmentUrls`), a storage without `upload` and `owns`, or with only one of `createUpload` and `inspect`, a size or budget limit that is not a positive integer, or a `mimeTypes` entry that is not an attachment type |
 
 ## The security model, honestly
 
@@ -202,7 +204,7 @@ export const { GET, POST, PATCH, DELETE, OPTIONS } = createSitepingHandler({
 ```
 
 - **`authenticate`** runs on every method but `OPTIONS`, and resolves **who** is calling — an object, a string or a number, never a boolean. Anything falsy (`null`, `undefined`, `""`, `0`) answers `401`. A `true`/`false` check is a type error, and a plain-JavaScript `false` answers `401` too. Its return type types `principal` everywhere else.
-- **`authorize`** receives the `action` (`create`, `list`, `update`, `delete`, `deleteAll`, and `createComment` / `deleteComment` for [threads](/docs/comments)), the `projectName` and, for `update`, `delete` and the comment actions, the `feedbackId` — plus the `commentId` for `deleteComment`. It defaults to letting every authenticated caller through. PATCH and DELETE address records by id, so the factory refuses to start with an `authorize` over a store that lacks `verifyProjectOwnership` — every bundled store has it.
+- **`authorize`** receives the `action` (`create`, `list`, `update`, `delete`, `deleteAll`, `createComment` / `deleteComment` for [threads](/docs/comments), and `uploadMedia` for an [attachment](/docs/attachments) upload or each step of a direct one), the `projectName` and, for `update`, `delete` and the comment actions, the `feedbackId` — plus the `commentId` for `deleteComment`. It defaults to letting every authenticated caller through. PATCH and DELETE address records by id, so the factory refuses to start with an `authorize` over a store that lacks `verifyProjectOwnership` — every bundled store has it.
 - **`authorize` also fills in [`permissions`](#what-each-requester-may-do)**, asked with `dryRun: true`: `update`, `delete`, `createComment` and `deleteComment` for each feedback a response carries, and `deleteAll` once per list. Nothing is being done then — skip your audit log on dry runs. The feedback's `deleteComment` dry run carries no `commentId`, its answer covering the whole thread: a per-author rule answers `false` there (`if (!commentId) return false`). Each comment of a thread so refused is then asked about with its `commentId`, for that comment's own `permissions` — where the per-author rule answers. Keep it fast: a page of 50 feedbacks takes 201 dry runs, plus one per comment of a thread refused wholesale, 8 at a time — they share the response's `request`, so a policy that queries a database can cache per request, in a `WeakMap` keyed on it.
 - **A dry run is asked about an action, not a method.** Its `request` is the response's — a `GET` for a list, the `POST` or `PATCH` a write answers — and `authenticate` is not called again for it. Decide by `action`, never by `request.method`; and when `authenticate` admits visitors on some methods only, have `authorize` refuse them the other actions, or they are offered controls that answer `401`.
 - **`canReadAuthorEmail`** reveals reviewer emails on `true` only: without it, every response blanks them, and so does any other answer — `undefined` from a principal that lacks the flag you read included. A policy that serves the public widget resolves a principal for anonymous visitors too, so being authenticated says nothing about who may read them. Its second argument, `{ projectName, request }`, names the project the request targets, so a role per project can scope emails too; it is asked once per request.
@@ -576,11 +578,11 @@ To keep one GitHub or GitLab issue per feedback, closed and reopened along with 
 
 ## HTTP reference
 
-One endpoint, five methods. All bodies are JSON.
+One endpoint, five methods. All bodies are JSON, except an upload's, which is the file itself.
 
 | Method | Purpose | Success |
 |---|---|---|
-| `POST` | Create feedback (widget submissions) — or [a comment](/docs/comments#post-a-comment), when the body has a `feedbackId` | `201` + record. A replayed `clientId` returns the existing record instead of failing (and never notifies webhooks or `onCreated` twice); a `clientId` already used by **another** project is refused with `409` |
+| `POST` | Create feedback (widget submissions) — or [a comment](/docs/comments#post-a-comment), when the body has a `feedbackId`; or an [attachment](/docs/attachments#http-api), when the body is an image or a video, or a step of a direct upload (`upload: "start"` or `"finish"`) | `201` + record. A replayed `clientId` returns the existing record instead of failing (and never notifies webhooks or `onCreated` twice); a `clientId` already used by **another** project is refused with `409` |
 | `GET` | List feedbacks, each with its thread and [`permissions`](#what-each-requester-may-do) | `200` + `{ feedbacks, total, protocol, capabilities, permissions }`, with `Cache-Control: private, max-age=5` (`no-store` under `access`) |
 | `PATCH` | Change a status | `200` + updated record |
 | `DELETE` | Delete one or all — or [a comment](/docs/comments#delete-a-comment), when the body has a `commentId` | `200` + `{ deleted: true }` |
@@ -592,7 +594,7 @@ One endpoint, five methods. All bodies are JSON.
 
 **DELETE body:** `{ id, projectName }` for one record, or `{ projectName, deleteAll: true }` for everything in the project.
 
-**Errors:** invalid JSON → `400 { error }`; validation failure → `400 { errors: [{ field, message }] }`, the first 20 issues; a body over `maxBodyBytes` → `413`; missing or wrong credentials → `401`; refused by `authorize` or a CSRF check → `403`; not JSON under `access` → `415`; unknown id → `404`; `clientId` owned by another project, a comment's `clientId` already used on another feedback, or a `client` comment on a full thread → `409 { error }`; a value longer than the store holds (a MySQL column `sync` has not [widened](/docs/adapters/prisma#database-schema) yet) → `422 { error }`; comment write on a store without comments → `501 { error }`; `onDeleting` threw → `502`; anything else → `500 { error: "Internal server error" }`, or the message `describeError` returns.
+**Errors:** invalid JSON → `400 { error }`; validation failure → `400 { errors: [{ field, message }] }`, the first 20 issues; a body over `maxBodyBytes` → `413`; missing or wrong credentials → `401`; refused by `authorize` or a CSRF check → `403`; not JSON under `access` → `415`; unknown id → `404`; `clientId` owned by another project, a comment's `clientId` already used on another feedback, or a `client` comment on a full thread → `409 { error }`; a value longer than the store holds (a MySQL column `sync` has not [widened](/docs/adapters/prisma#database-schema) yet) → `422 { error }`; comment write on a store without comments, an upload without `media`, or a direct upload over a storage that signs none → `501 { error }`; an upload past the [budget](/docs/attachments#upload-budget) → `429` with `Retry-After`; an upload, or a message carrying attachments, while the database lacks the `attachments` columns → `503 { error }`; `onDeleting` threw → `502`; anything else → `500 { error: "Internal server error" }`, or the message `describeError` returns.
 
 ### Wire protocol
 

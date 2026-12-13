@@ -226,6 +226,25 @@ Un refus définitif n'a rien stocké et n'est pas récupéré : un `4xx`, comme 
 
 Une règle de cycle de vie qui fait expirer `siteping-*` ne remplace pas ce mécanisme : elle ne distingue pas les orphelins des captures qu'un feedback affiche encore. Elle ne convient donc que si vous voulez de toute façon que les captures expirent après une durée de conservation.
 
+## Pièces jointes
+
+Les mêmes stockages d'objets portent les [pièces jointes](/fr/docs/attachments), les images et vidéos des feedbacks et des réponses : `createMediaStorage(objectStore)` construit le `MediaStorage` que prend l'option `media` du serveur, sur S3, le système de fichiers, une table de base de données ou la mémoire (pas Cloudflare Images, qui ne stocke pas de vidéo). Ses clés vivent sous leur propre préfixe, `siteping-media-` : un stockage de médias ne touche jamais une capture, ni un stockage de captures une pièce jointe. `createMediaServeHandler(objectStore)` sert un backend sans URL publique propre, avec les plages d'octets : Safari ne lit une vidéo que depuis un serveur qui y répond.
+
+Sur S3, les pièces jointes demandent une permission de plus que les captures : `s3:ListBucket`, pour le nettoyage des envois qu'aucun message ne porte (`sweepUnattachedMedia`, que le serveur lance toutes les 6 heures). La politique ci-dessus couvre déjà les clés `siteping-media-*` ; ajoutez :
+
+```json
+{
+  "Effect": "Allow",
+  "Action": "s3:ListBucket",
+  "Resource": "arn:aws:s3:::siteping-screenshots",
+  "Condition": { "StringLike": { "s3:prefix": "siteping-media-*" } }
+}
+```
+
+Avec `createMediaStorage(s3, { directUpload: true })`, le navigateur envoie chaque fichier vers une URL de `PUT` que votre serveur signe avec les mêmes identifiants : rien de plus à accorder, mais le bucket a besoin d'une règle CORS (voir [Envois directs](/fr/docs/attachments#envois-directs)).
+
+Un backend à vous prend aussi les pièces jointes. Le nettoyage a besoin de `list(prefix)`, la clé de chaque objet et le moment où il a été stocké ; les envois directs de `presignPut` (un `PUT` signé pour un type et une taille) et de `peek(key, length)` (la taille de l'objet et ses premiers octets, sans le reste). `createMediaStorage` refuse `directUpload` sur un backend qui ne les a pas.
+
 ## Votre propre backend
 
 Vercel Blob, Supabase Storage, un autre ORM : implémentez `ScreenshotObjectStore` et enveloppez-le avec `createScreenshotStorage`, qui garde la validation, les clés aléatoires et les règles de suppression.

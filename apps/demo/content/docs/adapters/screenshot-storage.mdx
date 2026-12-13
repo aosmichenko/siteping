@@ -226,6 +226,25 @@ A definitive refusal stored nothing and is not reclaimed: a `4xx`, such as bad c
 
 An expiration lifecycle rule on `siteping-*` does not replace this: it cannot tell orphans from screenshots a feedback still shows, so it only fits if you want screenshots to expire after a retention period anyway.
 
+## Attachments
+
+The same object stores hold [attachments](/docs/attachments), the images and videos of feedbacks and replies: `createMediaStorage(objectStore)` builds the `MediaStorage` the server's `media` option takes, over S3, the filesystem, a database table or memory (not Cloudflare Images, which stores no video). Its keys live under their own prefix, `siteping-media-`, so a media storage never touches a screenshot, nor a screenshot storage an attachment. `createMediaServeHandler(objectStore)` serves a backend without its own public URL, with byte ranges: Safari plays a video only from a server that answers them.
+
+On S3, attachments take one permission more than screenshots: `s3:ListBucket`, for the clean-up of uploads no message holds (`sweepUnattachedMedia`, which the server runs every 6 hours). The policy above already covers the `siteping-media-*` keys; add:
+
+```json
+{
+  "Effect": "Allow",
+  "Action": "s3:ListBucket",
+  "Resource": "arn:aws:s3:::siteping-screenshots",
+  "Condition": { "StringLike": { "s3:prefix": "siteping-media-*" } }
+}
+```
+
+With `createMediaStorage(s3, { directUpload: true })`, the browser sends each file to a `PUT` URL your server signs with the same credentials: nothing more to grant, but the bucket needs a CORS rule (see [Direct uploads](/docs/attachments#direct-uploads)).
+
+A backend of your own takes attachments too. The clean-up needs `list(prefix)`, each object's key and when it was stored; direct uploads need `presignPut` (a `PUT` signed for one type and size) and `peek(key, length)` (the object's size and first bytes, without the rest). `createMediaStorage` refuses `directUpload` over a backend without them.
+
 ## Your own backend
 
 Vercel Blob, Supabase Storage, another ORM: implement `ScreenshotObjectStore` and wrap it with `createScreenshotStorage`, which keeps the validation, the random keys and the delete rules.

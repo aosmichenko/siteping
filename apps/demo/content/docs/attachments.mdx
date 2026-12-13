@@ -29,7 +29,7 @@ export const { GET, POST, PATCH, DELETE, OPTIONS } = createSitepingHandler({
 });
 ```
 
-`PrismaStore` reads the columns from the generated client; pass `attachments: true` when that detection cannot see them.
+`PrismaStore` reads the columns from the generated client: see [Prisma, attachments](/docs/adapters/prisma#attachments) to turn them on, and for its `attachments` option.
 
 A backend without its own public URL (filesystem, database, memory) is served by `createMediaServeHandler`, on the path its `publicBaseUrl` points at:
 
@@ -57,7 +57,7 @@ It answers byte ranges (`206 Partial Content`): Safari plays a `<video>` only fr
 
 Types: `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` and `video/quicktime` (iPhone and macOS recordings). SVG is never accepted: opened directly, it runs scripts with the origin that serves it. A message carries at most 6 attachments (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
-The server holds an upload in memory while it checks and stores it: a 100 MB video costs 100 MB of RAM for that request. Large uploads also meet your platform's limits: a serverless function's request body cap (4.5 MB on Vercel) applies to the upload too. Over an S3-compatible bucket, [direct uploads](#direct-uploads) avoid both.
+The server holds an upload in memory while it checks and stores it: a 100 MB video costs 100 MB of RAM for that request, and twenty at once two gigabytes, all within the default [budget](#upload-budget). On a small server, lower `maxVideoBytes`. Large uploads also meet your platform's limits: a serverless function's request body cap (4.5 MB on Vercel) applies to the upload too. Over an S3-compatible bucket, [direct uploads](#direct-uploads) avoid both.
 
 On **Vercel, Netlify or AWS Lambda** (recognised by their `VERCEL`, `NETLIFY` or `AWS_LAMBDA_FUNCTION_NAME` variable) without direct uploads, the defaults follow the platform's cap instead: `maxImageBytes` and `maxVideoBytes` become 4 MiB, `recording` is off, and the handler says so once at startup. What you set is kept as it is.
 
@@ -88,7 +88,10 @@ Lists advertise it as `capabilities.attachments.directUpload`; the widget and th
 ]
 ```
 
-(AWS: bucket → Permissions → CORS. R2: bucket → Settings → CORS policy, same JSON.) The credentials need `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket, as for uploads through the server.
+(AWS: bucket → Permissions → CORS. R2: bucket → Settings → CORS policy, same JSON.) The credentials need `s3:PutObject`, `s3:GetObject` and `s3:DeleteObject` on the bucket, as for uploads through the server, and `s3:ListBucket` for the [clean-up](#uploads-no-message-holds).
+
+- A signed URL stays valid until it expires: within those minutes, its holder (the visitor who asked for it) may `PUT` again, the same type and size, after `finish` checked the first. Keep `expiresInSeconds` short.
+- The bucket serves the files itself, without the headers `createMediaServeHandler` adds. Have the bucket or the CDN in front of it send `X-Content-Type-Options: nosniff`. Each object is stored with `Cache-Control: public, max-age=31536000, immutable` (the S3 store's `cacheControl`): a deleted file stays in shared caches until they expire it.
 
 The server never holds the bytes, so it cannot strip their location as it does on the media route: the widget and the dashboard strip it before sending (see below). A client of your own posting to a signed URL skips that.
 
@@ -96,12 +99,14 @@ The server never holds the bytes, so it cannot strip their location as it does o
 
 Every upload names the message it is for (its `clientId`), and `createMediaStorage` binds the file to it: the key holds a one-way hash of that `clientId` next to 128 random bits. A feedback or a reply may only carry files uploaded for it; a URL from another message, another host or another namespace answers `400`. So each stored file has exactly one owner, and:
 
-- **Deleting a reply deletes its files; deleting a feedback deletes its own and its thread's; deleting a project deletes all of them.** The handler lists them before the delete (`SitepingStore.attachmentUrls`) and removes them once the rows are gone, a few at a time. A file that cannot be removed is logged, and the delete still succeeds.
+- **Deleting a reply deletes its files; deleting a feedback deletes its own and its thread's; deleting a project deletes all of them.** The handler lists them before the delete (`SitepingStore.attachmentUrls`) and removes them once the rows are gone, a few at a time. A file that cannot be removed is logged, and the delete still succeeds. A reply posted between the listing and the delete goes with its feedback, and its files stay behind until the [clean-up](#uploads-no-message-holds) finds them unreferenced.
 - **A resend reuses the files.** A message is idempotent on its `clientId`, like every write: a retried post stores it once, with the files uploaded for it.
 
 ## Uploads no message holds
 
-A file is uploaded as soon as it is picked, before its message is sent: a visitor who closes the page leaves it behind, and so does anyone who uploads without posting. The handler removes those on its own: after an upload, when its last clean-up in this process is more than **6 hours** old, it starts one in the background (through `waitUntil` when you pass it). A clean-up lists every attachment the store references, then every file of the media storage, and removes the files no message references that are older than **24 hours** — a visitor may still be writing. Files are matched by key, so a changed `publicBaseUrl` never makes an attached file look unattached. It needs a storage that can list and delete its files: `createMediaStorage` over the S3, filesystem, database or memory backends.
+A file is uploaded as soon as it is picked, before its message is sent: a visitor who closes the page leaves it behind, and so does anyone who uploads without posting. The handler removes those on its own: after an upload, when its last clean-up in this process is more than **6 hours** old, it starts one in the background (through `waitUntil` when you pass it). A clean-up lists every attachment the store references, then every file of the media storage, and removes the files no message references that are older than **24 hours** — a visitor may still be writing. Files are matched by key, so a changed `publicBaseUrl` never makes an attached file look unattached. It needs a storage that can list and delete its files: `createMediaStorage` over the S3, filesystem, database or memory backends. On S3, listing takes `s3:ListBucket` on the bucket: without it, every clean-up fails and logs why. The same clean-up removes the files a delete left behind (see above) and those whose removal failed.
+
+A message sent after its files were cleaned up (a draft left open past `olderThanMs`) is still stored, its links dead: set `olderThanMs` above the longest a draft may stay open.
 
 ```ts
 media: {
@@ -192,7 +197,7 @@ Slack and Discord messages say what a feedback or a reply carries (`2 images, 1 
 | `name` | `string` | The file name, 1 to 200 characters, for display |
 | `size` | `number` | Bytes |
 
-Feedbacks and comments carry `attachments`, a list in the order they were attached: `[]` when there are none. The stores keep it in an `attachments` JSON column on both tables — run `npx @siteping/cli sync` (Prisma), or migrate (Drizzle: `jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, `text NOT NULL DEFAULT '[]'` on SQLite; see the [upgrade guide](/docs/upgrade#sitepingadapter-drizzle)). A database deployed without the columns keeps working without attachments: the store logs the migration to run once, lists advertise no `capabilities.attachments` (no Attach button), uploads and messages carrying attachments answer `503`, and attachments turn on by themselves once the columns exist (checked every 30 seconds, no restart).
+Feedbacks and comments carry `attachments`, a list in the order they were attached: `[]` when there are none. The stores keep it in an `attachments` JSON column on both tables — run `npx @siteping/cli sync` (Prisma), or migrate (Drizzle: `jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, `text NOT NULL DEFAULT '[]'` on SQLite; see [Drizzle, attachments](/docs/adapters/drizzle#attachments)). A database deployed without the columns keeps working without attachments: the store logs the migration to run once, lists advertise no `capabilities.attachments` (no Attach button), uploads and messages carrying attachments answer `503`, and attachments turn on by themselves once the columns exist (checked every 30 seconds, no restart).
 
 ## HTTP API
 

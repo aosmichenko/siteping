@@ -152,6 +152,16 @@ Implement it whenever your store serves more than one project. When it's absent,
 
 `buildCommentRecord(data, { id, feedbackId })` builds the record, and `createCollectionStore` implements all three methods when you pass `comments: true`. Pass it once `load` hands back each comment's `createdAt` as a `Date` — a JSON backend revives it like the record's own dates. Threads are off by default, so a snapshot adapter written before them keeps its surface, and its storage format, when the kit updates.
 
+## Attachments
+
+`attachmentUrls(scope)` is optional as well, and it is what says your store keeps [attachments](/docs/attachments): `@siteping/server` takes uploads (its `media` option) only over a store that implements it, and refuses to start otherwise. Implement it once your records persist `attachments`:
+
+- Persist `attachments` on feedbacks and comments as given, in order, and return it on every record, `[]` when there are none. `buildFeedbackRecord` and `buildCommentRecord` set it. A store that predates attachments may leave the key out, which reads as none. The handler passes `attachments` in a write's input only when the message carries some.
+- `attachmentUrls(scope)` returns the URLs stored on what `scope` names: `{ kind: "feedback", id }` (its own and every reply of its thread), `{ kind: "comment", feedbackId, commentId }` (that reply, within that thread only), `{ kind: "project", projectName }`, `{ kind: "all" }`. `[]`, not an error, when nothing matches; duplicates are fine. The handler calls it before it deletes a feedback, a reply or a project, to remove their files, and the clean-up of unattached uploads asks for `all`: skip a stored value you cannot read rather than throw (`attachmentUrlsIn` takes any stored value).
+- `canKeepAttachments()`, optional beside it, says whether the database holds the columns right now. A SQL store deployed before its migration answers `false`, keeps serving records without attachments, and refuses a message carrying some (`StorePersistenceError`); the handler then advertises none and answers uploads with `503`. Ask again on your own: `createSchemaProbe` caches a `true` for good and re-checks a `false` every 30 seconds, so a migration applied while the server runs takes effect without a restart.
+
+`createCollectionStore` implements `attachmentUrls`: a snapshot record keeps its attachments whole, like every other field.
+
 ## Prove it: the conformance suite
 
 The same suite the first-party adapters run. Point it at a factory that returns a fresh, empty store and it exercises the whole contract — about 70 tests:
@@ -194,7 +204,7 @@ testSitepingStore(() => new KvStore(), {
 });
 ```
 
-`createFeedbackIfAbsent`, `addComment`, `addCommentIfAbsent` and `deleteComment` are covered too: stores that don't implement them skip the assertions, so adding any of them later is checked automatically with no test changes. The comment cases include a comment racing status changes on the same store.
+`createFeedbackIfAbsent`, `addComment`, `addCommentIfAbsent`, `deleteComment` and `attachmentUrls` are covered too: stores that don't implement them skip the assertions, so adding any of them later is checked automatically with no test changes. The comment cases include a comment racing status changes on the same store.
 
 ## Using your adapter
 

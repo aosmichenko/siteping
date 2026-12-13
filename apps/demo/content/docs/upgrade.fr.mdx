@@ -198,18 +198,6 @@ Un schéma MySQL synchronisé par une CLI antérieure garde des colonnes `VARCHA
 - **Sur PostgreSQL, une URL de page trop longue pour l'index `(projectName, url)` répond `422`** au lieu de `500`, comme toute valeur trop longue pour le store : une entrée d'index tient 2704 octets, ce qu'une longue URL en caractères non ASCII peut dépasser. Le widget ne réessaie plus un tel envoi et ne le met plus en file ; `onError` reçoit une erreur `VALIDATION`.
 - **Sur MySQL, « Tout supprimer » ne retire que le projet qui porte exactement le nom demandé.** La collation des tables ignore la casse, les accents et les espaces finaux : la suppression emportait donc aussi les feedbacks de `ACME ` ou `Acmé` avec ceux de `acme`. Ces feedbacks restent désormais, et apparaissent toujours dans les listes de `acme`, qui comparent les noms de la même façon. Voir [Schéma de base de données](/fr/docs/adapters/prisma#schéma-de-base-de-données).
 
-## @siteping/adapter-drizzle
-
-`siteping_feedbacks` et `siteping_comments` gagnent une colonne `attachments` (`jsonb NOT NULL DEFAULT '[]'` sur PostgreSQL, `text` JSON `NOT NULL DEFAULT '[]'` sur libSQL) : générez et appliquez la migration (`npx drizzle-kit generate`, puis `npx drizzle-kit migrate`). Voir [Pièces jointes](/fr/docs/attachments).
-
-Un déploiement qui part avant sa migration continue de fonctionner : le store constate l'absence des colonnes, journalise une fois les commandes à lancer, et sert les feedbacks et les réponses sans pièces jointes. Les clients ne voient pas de bouton Joindre (les listes n'annoncent pas de `capabilities.attachments`) et les envois répondent `503` tant que les colonnes n'existent pas. Le store vérifie à nouveau toutes les 30 secondes : la migration prend effet sans redémarrage.
-
-Avec Prisma, `npx @siteping/cli sync` ajoute les mêmes colonnes (`Json?`), puis `npx prisma db push` (ou vos migrations) les applique. Avant `sync`, `PrismaStore` ne garde aucune pièce jointe et l'option `media` du serveur refuse de démarrer ; rien d'autre ne change. Un client généré depuis le schéma synchronisé mais déployé avant que la base ait les colonnes se comporte comme Drizzle ci-dessus : tout fonctionne sauf les pièces jointes, qui s'activent dès que les colonnes existent.
-
-### Un budget d'envoi pour toutes les instances (facultatif)
-
-`SitepingUploadWindow` (Prisma, ajouté par `npx @siteping/cli sync`) et `createSitepingPgUploadWindowsTable` / `createSitepingSqliteUploadWindowsTable` (Drizzle, une table à exporter de votre schéma) portent les compteurs de `createPrismaUploadLimiter`, `createPgUploadLimiter` et `createLibSQLUploadLimiter` : un budget d'envoi partagé par toutes les instances. Rien n'utilise la table tant que vous ne passez pas l'un d'eux comme `media.uploadLimit.limiter`. Voir [Un budget pour toutes les instances](/fr/docs/attachments#un-budget-pour-toutes-les-instances).
-
 ## Les stores personnalisés
 
 ### `verifyProjectOwnership` est obligatoire

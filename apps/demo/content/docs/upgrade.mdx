@@ -198,18 +198,6 @@ A MySQL schema synced by an earlier CLI keeps `VARCHAR(191)` columns that some v
 - **On PostgreSQL, a page URL too long for the `(projectName, url)` index answers `422`** instead of `500`, like any value too long for the store: an index entry holds 2704 bytes, which a long URL of non-ASCII characters can exceed. The widget no longer retries or queues such a submission; `onError` receives a `VALIDATION` error.
 - **On MySQL, "Delete all" removes only the project named exactly as asked.** The collation of the tables ignores case, accents and trailing spaces, so it also removed the feedback of `ACME ` or `Acmé` along with `acme`'s. That feedback now stays, and still shows in `acme`'s lists, which compare names the same way. See [Database schema](/docs/adapters/prisma#database-schema).
 
-## @siteping/adapter-drizzle
-
-`siteping_feedbacks` and `siteping_comments` gain an `attachments` column (`jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, JSON `text NOT NULL DEFAULT '[]'` on libSQL): generate and apply the migration (`npx drizzle-kit generate`, then `npx drizzle-kit migrate`). See [Attachments](/docs/attachments).
-
-A deploy that ships before its migration keeps working: the store finds the columns missing, logs the commands to run once, and serves feedbacks and replies without attachments. Clients see no Attach button (lists advertise no `capabilities.attachments`) and uploads answer `503` until the columns exist. The store checks again every 30 seconds, so the migration takes effect without a restart.
-
-With Prisma, `npx @siteping/cli sync` adds the same columns (`Json?`), then `npx prisma db push` (or your migrations) applies them. Until `sync`, `PrismaStore` keeps no attachments and the server's `media` option refuses to start; nothing else changes. A client generated from the synced schema but deployed before the database has the columns behaves like Drizzle above: everything but attachments works, and they turn on once the columns exist.
-
-### An upload budget for every instance (optional)
-
-`SitepingUploadWindow` (Prisma, added by `npx @siteping/cli sync`) and `createSitepingPgUploadWindowsTable` / `createSitepingSqliteUploadWindowsTable` (Drizzle, a table to export from your schema) hold the counts of `createPrismaUploadLimiter`, `createPgUploadLimiter` and `createLibSQLUploadLimiter`: one upload budget shared by every instance. Nothing uses the table unless you pass one of those as `media.uploadLimit.limiter`. See [One budget for every instance](/docs/attachments#one-budget-for-every-instance).
-
 ## Custom stores
 
 ### `verifyProjectOwnership` is required

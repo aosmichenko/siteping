@@ -54,6 +54,7 @@ Une clé manquante fait alors échouer la première requête, avec le même mess
 | `store` | `SitepingStore` | — | Utiliser n'importe quel store au lieu de Prisma |
 | `screenshotStorage` | `ScreenshotStorage` | — | Envoyer les captures quelque part de réel au lieu de les inliner en URL `data:`. Avec `prisma` uniquement |
 | `caseInsensitiveSearch` | `boolean` | détecté automatiquement | Détecté depuis le provider Prisma (actif pour PostgreSQL et CockroachDB). Avec `prisma` uniquement |
+| `attachments` | `boolean` | détecté automatiquement | Si le schéma a les colonnes `attachments` : voir [Pièces jointes](#pièces-jointes). Avec `prisma` uniquement |
 
 Les types imposent cette séparation : aucune source, `prisma` à côté de `store`, ou `screenshotStorage` / `caseInsensitiveSearch` à côté d'un `store` personnalisé est une erreur de compilation, pas une option ignorée en silence.
 
@@ -81,6 +82,7 @@ model SitepingFeedback {
   authorEmail      String
   clientId         String               @unique
   resolvedAt       DateTime?
+  attachments      Json?
   createdAt        DateTime             @default(now())
   updatedAt        DateTime             @updatedAt
   annotations      SitepingAnnotation[]
@@ -128,9 +130,19 @@ model SitepingComment {
   authorEmail String
   authorRole  String           @default("client")
   clientId    String           @unique
+  attachments Json?
   createdAt   DateTime         @default(now())
 
   @@index([feedbackId, createdAt])
+}
+
+model SitepingUploadWindow {
+  id        String   @id
+  uploads   Int
+  bytes     BigInt
+  expiresAt DateTime
+
+  @@index([expiresAt])
 }
 ```
 
@@ -161,6 +173,26 @@ npx prisma generate      # Prisma 7 : aucune des commandes ci-dessus ne régén�
 Sur Prisma 5 et 6, `db push` et `migrate dev` régénèrent aussi le client ; Prisma 7 laisse cela à `prisma generate`, sans effet néfaste sur 5 et 6. Oubliez-le sur 7 et le client n'a pas de délégué `sitepingComment` : les fils restent désactivés, sans rien dans les logs. Appliquez le schéma à la base avant de déployer ce client : il lit la table des commentaires à chaque liste, donc tant qu'elle n'existe pas, les listes répondent `500` avec l'indication de table manquante.
 
 Un fil revient du plus ancien au plus récent. Un envoi se rattache à son feedback, donc un feedback inconnu donne un `404` quel que soit le provider, et le `clientId` unique fait qu'un envoi rejoué renvoie le commentaire enregistré. La limite de 100 commentaires `client` est un comptage avant l'insertion : des envois qui se disputent la dernière place libre peuvent la dépasser.
+
+## Pièces jointes
+
+Les colonnes `attachments` (`Json?` sur `SitepingFeedback` et `SitepingComment`) portent les [pièces jointes](/fr/docs/attachments). Un schéma synchronisé avant elles continue de fonctionner : le store ne garde aucune pièce jointe, et un handler à qui l'on passe `media` refuse de démarrer, en nommant les commandes ci-dessous. Pour les activer :
+
+```bash
+npx @siteping/cli sync   # ajoute les colonnes attachments (et SitepingUploadWindow, plus bas)
+npx prisma db push       # ou : npx prisma migrate dev --name siteping-attachments
+npx prisma generate      # Prisma 7 : aucune des deux commandes ci-dessus ne régénère le client
+```
+
+Le store lit les colonnes dans le client généré. Un client généré depuis le schéma synchronisé mais déployé avant que la base les ait continue de fonctionner : feedbacks et fils reviennent sans pièces jointes, le store journalise une fois la migration à lancer, les listes n'annoncent pas `capabilities.attachments` (pas de bouton Joindre) et les envois répondent `503`. Il revérifie toutes les 30 secondes : la migration prend effet sans redémarrage.
+
+`attachments: false` les désactive sur un schéma synchronisé. `attachments: true` remplace une détection qui ne peut pas lire le modèle de données du client généré (Prisma ne le documente pas) ; sur un client généré sans le champ, il est écarté avec un avertissement qui nomme `sync` et `prisma generate`, plutôt que de faire échouer chaque requête.
+
+Un message sans pièce jointe stocke `NULL`, que le store renvoie comme `[]`.
+
+### Un budget d'envoi pour toutes les instances
+
+`SitepingUploadWindow` porte les compteurs de `createPrismaUploadLimiter(prisma)`, un budget d'envoi que toutes les instances du handler partagent : voir [Un budget pour toutes les instances](/fr/docs/attachments#un-budget-pour-toutes-les-instances). Rien ne lit ni n'écrit la table tant que vous ne passez pas ce limiteur comme `media.uploadLimit.limiter`. Un envoi qui a de la place coûte une mise à jour conditionnelle ; un envoi refusé, cette mise à jour et une lecture de la ligne ; le premier d'une fenêtre, celles-ci et une insertion.
 
 ## Stockage des captures
 

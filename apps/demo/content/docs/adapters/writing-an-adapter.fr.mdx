@@ -152,6 +152,16 @@ Implémentez-la dès que votre store sert plus d'un projet. En son absence, les 
 
 `buildCommentRecord(data, { id, feedbackId })` construit l'enregistrement, et `createCollectionStore` implémente les trois méthodes quand vous passez `comments: true`. Passez-le dès que `load` rend le `createdAt` de chaque commentaire sous forme de `Date` — un backend JSON le ranime comme les dates de l'enregistrement. Les fils sont désactivés par défaut : un adapter snapshot écrit avant eux garde sa surface, et son format de stockage, quand le kit se met à jour.
 
+## Pièces jointes
+
+`attachmentUrls(scope)` est facultative elle aussi, et c'est elle qui dit que votre store garde les [pièces jointes](/fr/docs/attachments) : `@siteping/server` n'accepte d'envois (son option `media`) que sur un store qui l'implémente, et refuse de démarrer sinon. Implémentez-la une fois que vos enregistrements persistent `attachments` :
+
+- Persistez `attachments` sur les feedbacks et les commentaires tel quel, dans l'ordre, et renvoyez-le sur chaque enregistrement, `[]` quand il n'y en a pas. `buildFeedbackRecord` et `buildCommentRecord` le posent. Un store antérieur aux pièces jointes peut omettre la clé, ce qui se lit comme aucune. Le handler ne passe `attachments` dans l'entrée d'une écriture que lorsque le message en porte.
+- `attachmentUrls(scope)` renvoie les URL stockées sur ce que `scope` désigne : `{ kind: "feedback", id }` (les siennes et celles de chaque réponse de son fil), `{ kind: "comment", feedbackId, commentId }` (cette réponse, dans ce fil uniquement), `{ kind: "project", projectName }`, `{ kind: "all" }`. `[]`, pas une erreur, quand rien ne correspond ; les doublons sont permis. Le handler l'appelle avant de supprimer un feedback, une réponse ou un projet, pour retirer leurs fichiers, et le nettoyage des envois orphelins demande `all` : sautez une valeur stockée que vous ne savez pas lire plutôt que de lever une erreur (`attachmentUrlsIn` accepte n'importe quelle valeur stockée).
+- `canKeepAttachments()`, facultative à côté, dit si la base porte les colonnes en ce moment. Un store SQL déployé avant sa migration répond `false`, continue de servir les enregistrements sans pièces jointes, et refuse un message qui en porte (`StorePersistenceError`) ; le handler n'en annonce alors aucune et répond `503` aux envois. Redemandez de vous-même : `createSchemaProbe` garde un `true` pour de bon et revérifie un `false` toutes les 30 secondes, si bien qu'une migration appliquée pendant que le serveur tourne prend effet sans redémarrage.
+
+`createCollectionStore` implémente `attachmentUrls` : un enregistrement snapshot garde ses pièces jointes entières, comme tout autre champ.
+
 ## La preuve : la suite de conformité
 
 La même suite que celle des adapters officiels. Pointez-la vers une factory qui renvoie un store neuf et vide, et elle exerce tout le contrat — environ 70 tests :
@@ -194,7 +204,7 @@ testSitepingStore(() => new KvStore(), {
 });
 ```
 
-`createFeedbackIfAbsent`, `addComment`, `addCommentIfAbsent` et `deleteComment` sont couvertes elles aussi : les stores qui ne les implémentent pas sautent les assertions, donc ajouter l'une d'elles plus tard est vérifié automatiquement, sans toucher aux tests. Les cas de commentaires comprennent un commentaire posté en même temps que des changements de statut sur le même store.
+`createFeedbackIfAbsent`, `addComment`, `addCommentIfAbsent`, `deleteComment` et `attachmentUrls` sont couvertes elles aussi : les stores qui ne les implémentent pas sautent les assertions, donc ajouter l'une d'elles plus tard est vérifié automatiquement, sans toucher aux tests. Les cas de commentaires comprennent un commentaire posté en même temps que des changements de statut sur le même store.
 
 ## Utiliser votre adapter
 

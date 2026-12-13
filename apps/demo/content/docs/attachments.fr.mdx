@@ -29,7 +29,7 @@ export const { GET, POST, PATCH, DELETE, OPTIONS } = createSitepingHandler({
 });
 ```
 
-`PrismaStore` lit les colonnes dans le client généré ; passez `attachments: true` quand cette détection ne les voit pas.
+`PrismaStore` lit les colonnes dans le client généré : voir [Prisma, pièces jointes](/fr/docs/adapters/prisma#pièces-jointes) pour les activer, et pour son option `attachments`.
 
 Un backend sans URL publique propre (système de fichiers, base de données, mémoire) est servi par `createMediaServeHandler`, sur le chemin vers lequel pointe son `publicBaseUrl` :
 
@@ -57,7 +57,7 @@ Il répond aux plages d'octets (`206 Partial Content`) : Safari ne lit une `<vid
 
 Types : `image/jpeg`, `image/png`, `image/webp`, `image/gif`, `video/mp4`, `video/webm` et `video/quicktime` (enregistrements d'iPhone et de macOS). Le SVG n'est jamais accepté : ouvert directement, il exécute ses scripts avec l'origine qui le sert. Un message porte au plus 6 pièces jointes (`MAX_ATTACHMENTS_PER_MESSAGE`).
 
-Le serveur garde un envoi en mémoire le temps de le vérifier et de le stocker : une vidéo de 100 Mo coûte 100 Mo de RAM pour cette requête. Les gros envois rencontrent aussi les limites de votre plateforme : le plafond de corps de requête d'une fonction serverless (4,5 Mo sur Vercel) s'applique aussi à l'envoi. Sur un bucket compatible S3, les [envois directs](#envois-directs) évitent l'un et l'autre.
+Le serveur garde un envoi en mémoire le temps de le vérifier et de le stocker : une vidéo de 100 Mo coûte 100 Mo de RAM pour cette requête, et vingt à la fois deux gigaoctets, tous dans le [budget](#budget-denvoi) par défaut. Sur un petit serveur, baissez `maxVideoBytes`. Les gros envois rencontrent aussi les limites de votre plateforme : le plafond de corps de requête d'une fonction serverless (4,5 Mo sur Vercel) s'applique aussi à l'envoi. Sur un bucket compatible S3, les [envois directs](#envois-directs) évitent l'un et l'autre.
 
 Sur **Vercel, Netlify ou AWS Lambda** (reconnus à leur variable `VERCEL`, `NETLIFY` ou `AWS_LAMBDA_FUNCTION_NAME`) sans envois directs, les valeurs par défaut suivent plutôt le plafond de la plateforme : `maxImageBytes` et `maxVideoBytes` passent à 4 Mio, `recording` est désactivé, et le handler le signale une fois au démarrage. Ce que vous réglez est gardé tel quel.
 
@@ -88,7 +88,10 @@ Les listes l'annoncent dans `capabilities.attachments.directUpload` ; le widget 
 ]
 ```
 
-(AWS : bucket → Permissions → CORS. R2 : bucket → Settings → CORS policy, même JSON.) Les identifiants ont besoin de `s3:PutObject`, `s3:GetObject` et `s3:DeleteObject` sur le bucket, comme pour les envois par le serveur.
+(AWS : bucket → Permissions → CORS. R2 : bucket → Settings → CORS policy, même JSON.) Les identifiants ont besoin de `s3:PutObject`, `s3:GetObject` et `s3:DeleteObject` sur le bucket, comme pour les envois par le serveur, et de `s3:ListBucket` pour le [nettoyage](#les-envois-quaucun-message-ne-porte).
+
+- Une URL signée reste valable jusqu'à son expiration : pendant ces minutes, celui qui la détient (le visiteur qui l'a demandée) peut refaire un `PUT`, du même type et de la même taille, après que `finish` a vérifié le premier. Gardez `expiresInSeconds` court.
+- Le bucket sert lui-même les fichiers, sans les en-têtes qu'ajoute `createMediaServeHandler`. Faites envoyer `X-Content-Type-Options: nosniff` par le bucket ou le CDN devant lui. Chaque objet est stocké avec `Cache-Control: public, max-age=31536000, immutable` (le `cacheControl` du store S3) : un fichier supprimé reste dans les caches partagés jusqu'à ce qu'ils l'expirent.
 
 Le serveur ne tient jamais les octets : il ne peut pas en retirer la position comme il le fait sur la route média. Le widget et le tableau de bord la retirent avant l'envoi (voir plus bas). Un client à vous qui poste vers une URL signée s'en passe.
 
@@ -96,12 +99,14 @@ Le serveur ne tient jamais les octets : il ne peut pas en retirer la position co
 
 Chaque envoi nomme le message auquel il est destiné (son `clientId`), et `createMediaStorage` y lie le fichier : la clé contient une empreinte à sens unique de ce `clientId` à côté de 128 bits aléatoires. Un feedback ou une réponse ne peut porter que les fichiers envoyés pour lui ; une URL d'un autre message, d'un autre hôte ou d'un autre espace de noms répond `400`. Chaque fichier stocké a donc exactement un propriétaire, et :
 
-- **Supprimer une réponse supprime ses fichiers ; supprimer un feedback supprime les siens et ceux de son fil ; supprimer un projet les supprime tous.** Le handler les liste avant la suppression (`SitepingStore.attachmentUrls`) et les retire une fois les lignes parties, quelques-uns à la fois. Un fichier impossible à retirer est journalisé, et la suppression réussit quand même.
+- **Supprimer une réponse supprime ses fichiers ; supprimer un feedback supprime les siens et ceux de son fil ; supprimer un projet les supprime tous.** Le handler les liste avant la suppression (`SitepingStore.attachmentUrls`) et les retire une fois les lignes parties, quelques-uns à la fois. Un fichier impossible à retirer est journalisé, et la suppression réussit quand même. Une réponse publiée entre la liste et la suppression part avec son feedback, et ses fichiers restent jusqu'à ce que le [nettoyage](#les-envois-quaucun-message-ne-porte) les trouve sans référence.
 - **Un renvoi réutilise les fichiers.** Un message est idempotent sur son `clientId`, comme toute écriture : un envoi relancé est stocké une fois, avec les fichiers envoyés pour lui.
 
 ## Les envois qu'aucun message ne porte
 
-Un fichier est envoyé dès qu'il est choisi, avant son message : un visiteur qui ferme la page le laisse derrière lui, comme quiconque envoie un fichier sans publier. Le handler les retire de lui-même : après un envoi, quand son dernier nettoyage dans ce processus date de plus de **6 heures**, il en lance un en arrière-plan (via `waitUntil` si vous le passez). Un nettoyage liste chaque pièce jointe que le store référence, puis chaque fichier du stockage de médias, et retire les fichiers qu'aucun message ne référence, plus vieux que **24 heures** — un visiteur peut encore être en train d'écrire. Les fichiers sont comparés par clé, si bien qu'un `publicBaseUrl` modifié ne fait jamais passer un fichier joint pour orphelin. Il faut un stockage qui sache lister et supprimer ses fichiers : `createMediaStorage` sur les backends S3, système de fichiers, base de données ou mémoire.
+Un fichier est envoyé dès qu'il est choisi, avant son message : un visiteur qui ferme la page le laisse derrière lui, comme quiconque envoie un fichier sans publier. Le handler les retire de lui-même : après un envoi, quand son dernier nettoyage dans ce processus date de plus de **6 heures**, il en lance un en arrière-plan (via `waitUntil` si vous le passez). Un nettoyage liste chaque pièce jointe que le store référence, puis chaque fichier du stockage de médias, et retire les fichiers qu'aucun message ne référence, plus vieux que **24 heures** — un visiteur peut encore être en train d'écrire. Les fichiers sont comparés par clé, si bien qu'un `publicBaseUrl` modifié ne fait jamais passer un fichier joint pour orphelin. Il faut un stockage qui sache lister et supprimer ses fichiers : `createMediaStorage` sur les backends S3, système de fichiers, base de données ou mémoire. Sur S3, lister demande `s3:ListBucket` sur le bucket : sans lui, chaque nettoyage échoue et le journalise. Le même nettoyage retire les fichiers qu'une suppression a laissés (voir plus haut) et ceux dont le retrait a échoué.
+
+Un message envoyé après le nettoyage de ses fichiers (un brouillon resté ouvert au-delà de `olderThanMs`) est quand même stocké, ses liens morts : réglez `olderThanMs` au-delà du temps qu'un brouillon peut rester ouvert.
 
 ```ts
 media: {
@@ -192,7 +197,7 @@ Les messages Slack et Discord disent ce que porte un feedback ou une réponse (`
 | `name` | `string` | Le nom du fichier, de 1 à 200 caractères, pour l'affichage |
 | `size` | `number` | Octets |
 
-Les feedbacks et les commentaires portent `attachments`, une liste dans l'ordre où les fichiers ont été joints : `[]` quand il n'y en a pas. Les stores la gardent dans une colonne JSON `attachments` sur les deux tables — lancez `npx @siteping/cli sync` (Prisma), ou migrez (Drizzle : `jsonb NOT NULL DEFAULT '[]'` sur PostgreSQL, `text NOT NULL DEFAULT '[]'` sur SQLite ; voir le [guide de mise à niveau](/fr/docs/upgrade#sitepingadapter-drizzle)). Une base déployée sans les colonnes continue de fonctionner sans pièces jointes : le store journalise une fois la migration à lancer, les listes n'annoncent pas de `capabilities.attachments` (pas de bouton Joindre), les envois et les messages portant des pièces jointes répondent `503`, et les pièces jointes s'activent d'elles-mêmes dès que les colonnes existent (vérifié toutes les 30 secondes, sans redémarrage).
+Les feedbacks et les commentaires portent `attachments`, une liste dans l'ordre où les fichiers ont été joints : `[]` quand il n'y en a pas. Les stores la gardent dans une colonne JSON `attachments` sur les deux tables — lancez `npx @siteping/cli sync` (Prisma), ou migrez (Drizzle : `jsonb NOT NULL DEFAULT '[]'` sur PostgreSQL, `text NOT NULL DEFAULT '[]'` sur SQLite ; voir [Drizzle, pièces jointes](/fr/docs/adapters/drizzle#pièces-jointes)). Une base déployée sans les colonnes continue de fonctionner sans pièces jointes : le store journalise une fois la migration à lancer, les listes n'annoncent pas de `capabilities.attachments` (pas de bouton Joindre), les envois et les messages portant des pièces jointes répondent `503`, et les pièces jointes s'activent d'elles-mêmes dès que les colonnes existent (vérifié toutes les 30 secondes, sans redémarrage).
 
 ## API HTTP
 
