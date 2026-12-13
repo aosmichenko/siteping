@@ -1,4 +1,4 @@
-import type { AnnotationRecord, CommentRecord, FeedbackRecord } from "@siteping/core";
+import type { AnnotationRecord, CommentRecord, FeedbackRecord, MediaAttachment } from "@siteping/core";
 import { expectTypeOf, test } from "vitest";
 import type { LibSQLSitepingStoreOptions, SitepingSqliteTables } from "../src/libsql/index.js";
 import type { PgSitepingStoreOptions, SitepingPgTables } from "../src/pg/index.js";
@@ -9,9 +9,11 @@ import type { PgSitepingStoreOptions, SitepingPgTables } from "../src/pg/index.j
 // (tie-break of "newest first" — SQLite uses its implicit `rowid`), `position`
 // on annotations (submission order) and comments (posting order), and
 // `messageSearch` on feedbacks (Unicode-lowercased message searched).
-type FeedbackRow = Omit<FeedbackRecord, "annotations" | "comments" | "attachments">;
-// `attachments` (optional on the records since attachments): these tables have no such column yet.
-type CommentRow = Omit<CommentRecord, "attachments">;
+// `attachments` is optional on the records (a store that predates it may leave
+// it out); these tables always hold a list, `[]` when there are none.
+type WithAttachmentList<T> = { [K in keyof T]-?: K extends "attachments" ? MediaAttachment[] : T[K] };
+type FeedbackRow = WithAttachmentList<Omit<FeedbackRecord, "annotations" | "comments">>;
+type CommentRow = WithAttachmentList<CommentRecord>;
 
 test("PostgreSQL tables match the core records", () => {
   type FeedbackSelect = SitepingPgTables["sitepingFeedbacks"]["$inferSelect"];

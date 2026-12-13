@@ -3,6 +3,7 @@ import type {
   DiagnosticsSnapshot,
   FeedbackStatus,
   FeedbackType,
+  MediaAttachment,
   ScreenshotRegion,
 } from "@siteping/core";
 import {
@@ -13,6 +14,7 @@ import {
   index,
   integer,
   jsonb,
+  type PgColumnBuilderBase,
   type PgTable,
   pgTable,
   text,
@@ -68,6 +70,33 @@ function assertIdentifiersFitPostgres(tables: readonly PgTable[]): void {
  *   PostgreSQL's 63-byte identifier limit.
  */
 export function createSitepingPgTables(names: SitepingTableNames = DEFAULT_SITEPING_TABLE_NAMES) {
+  return buildSitepingPgTables(names, pgAttachmentsColumn);
+}
+
+export type SitepingPgTables = ReturnType<typeof createSitepingPgTables>;
+
+/** The `attachments` column of both tables — a fresh builder per call: a column belongs to one table. */
+const pgAttachmentsColumn = () => ({
+  // Uploaded images and videos, in attach order; `[]` when there are none.
+  attachments: jsonb("attachments").$type<MediaAttachment[]>().notNull().default([]),
+});
+
+/**
+ * The same tables without the `attachments` columns: what a database migrated
+ * before attachments holds. The store reads and writes through them until
+ * the columns exist, so a deploy that ships before its migration keeps
+ * working, attachments off. Typed as the full tables: the store never reads
+ * `attachments` through them.
+ * @internal
+ */
+export function createPgTablesWithoutAttachments(names: SitepingTableNames): SitepingPgTables {
+  return buildSitepingPgTables(names, () => ({})) as unknown as SitepingPgTables;
+}
+
+function buildSitepingPgTables<Extra extends Record<string, PgColumnBuilderBase>>(
+  names: SitepingTableNames,
+  extraColumns: () => Extra,
+) {
   const sitepingFeedbacks = pgTable(
     names.feedbacks,
     {
@@ -81,6 +110,7 @@ export function createSitepingPgTables(names: SitepingTableNames = DEFAULT_SITEP
       screenshotUrl: text("screenshot_url"),
       screenshotRegion: jsonb("screenshot_region").$type<ScreenshotRegion>(),
       diagnostics: jsonb("diagnostics").$type<DiagnosticsSnapshot>(),
+      ...extraColumns(),
       viewport: text("viewport").notNull(),
       userAgent: text("user_agent").notNull(),
       authorName: text("author_name").notNull(),
@@ -159,6 +189,7 @@ export function createSitepingPgTables(names: SitepingTableNames = DEFAULT_SITEP
       authorRole: text("author_role").$type<CommentAuthorRole>().notNull().default("client"),
       clientId: text("client_id").notNull(),
       createdAt: timestamp("created_at", { withTimezone: true, precision: 3 }).notNull().defaultNow(),
+      ...extraColumns(),
       // Posting index within the thread, assigned by the insert itself: breaks `createdAt`
       // ties so a thread reads in posting order. Rows the host application inserts without
       // it default to 0 and keep their `createdAt` order.
@@ -178,5 +209,3 @@ export function createSitepingPgTables(names: SitepingTableNames = DEFAULT_SITEP
   assertIdentifiersFitPostgres([sitepingFeedbacks, sitepingAnnotations, sitepingComments]);
   return { sitepingFeedbacks, sitepingAnnotations, sitepingComments };
 }
-
-export type SitepingPgTables = ReturnType<typeof createSitepingPgTables>;

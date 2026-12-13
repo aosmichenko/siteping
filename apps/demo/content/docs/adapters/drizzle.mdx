@@ -153,6 +153,30 @@ Both factories take the same options:
 
 **Large projects.** With a `delete` hook, `deleteAllFeedbacks` needs the removed URLs back, so it deletes the project in chunks of 500 rows — each chunk atomically, its screenshots cleaned up before the next — and no driver response or in-memory list grows with the project. If a chunk fails, the call throws `StorePersistenceError`: the earlier chunks stay deleted and cleaned up, and retrying the call removes the rest. The call returns once the project is empty, even when another delete of the same project runs alongside (a double click, a retried request). If the database keeps rows it is told to delete — a row-level security policy or a trigger that skips deletes — it throws `StorePersistenceError` instead of retrying forever. Without a `delete` hook the whole project goes in one atomic statement.
 
+## Attachments
+
+`siteping_feedbacks` and `siteping_comments` carry an `attachments` column, the [attachments](/docs/attachments) of each message: `jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, JSON `text NOT NULL DEFAULT '[]'` on libSQL. A schema exported before it gains the column the next time you generate and apply the migration (`npx drizzle-kit generate`, then `npx drizzle-kit migrate`).
+
+A deploy that ships before its migration keeps working: the store finds the columns missing, logs the commands to run once, and serves feedbacks and replies without attachments (each record's `attachments` is `[]`). Lists advertise no `capabilities.attachments` (no Attach button), and uploads and messages carrying attachments answer `503` until the columns exist. The store checks again every 30 seconds, so the migration takes effect without a restart.
+
+A host that typed its own tables as `SitepingPgTables` or `SitepingSqliteTables` sees the new column in those types.
+
+### One upload budget for every instance
+
+An upload budget every instance of the handler shares counts in one more table, `siteping_upload_windows`: export it, migrate it, and pass the limiter as `media.uploadLimit.limiter` (see [One budget for every instance](/docs/attachments#one-budget-for-every-instance)). Nothing reads or writes the table otherwise.
+
+```ts
+// db/schema.ts — PostgreSQL
+import { createSitepingPgUploadWindowsTable } from "@siteping/adapter-drizzle/pg";
+export const sitepingUploadWindows = createSitepingPgUploadWindowsTable();
+
+// app/api/siteping/route.ts
+import { createPgUploadLimiter } from "@siteping/adapter-drizzle/pg";
+media: { storage, uploadLimit: { limiter: createPgUploadLimiter(db, sitepingUploadWindows) } },
+```
+
+On libSQL, `createSitepingSqliteUploadWindowsTable` and `createLibSQLUploadLimiter` from `@siteping/adapter-drizzle/libsql`. Each upload is one `INSERT … ON CONFLICT DO UPDATE … WHERE` within the budget (SQLite 3.35 or later on libSQL); rows of past windows are deleted as new ones open.
+
 ## Concurrency guarantees
 
 - **Duplicate submissions are atomic.** The store implements `createFeedbackIfAbsent`: the unique `client_id` index plus `ON CONFLICT DO NOTHING` arbitrate concurrent submissions of the same feedback, across store instances and processes. Exactly one caller gets `created: true`, so the handler notifies your webhooks once, whichever server instance each request reached. Replies get the same through `addCommentIfAbsent`, for the `comment.created` webhook and `onCommentCreated`.

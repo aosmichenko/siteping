@@ -1,4 +1,6 @@
 import {
+  type AttachmentScope,
+  attachmentUrlsIn,
   buildCommentRecord,
   buildFeedbackRecord,
   type CommentCreateInput,
@@ -17,6 +19,7 @@ import {
   isUnreachableOffset,
   MAX_COMMENTS_PER_FEEDBACK,
   SCREENSHOT_DELETE_CONCURRENCY,
+  type SchemaProbe,
   type ScreenshotStorage,
   type SitepingStore,
   type SitepingWarnLogger,
@@ -32,11 +35,13 @@ import {
 } from "@siteping/core";
 import { PROJECT_DELETE_CHUNK_SIZE } from "../constants/deletes.js";
 import {
+  ATTACHMENTS_NOT_MIGRATED,
   DRIZZLE_STORE_MESSAGE_PREFIX,
   type DrizzleStoreMutation,
   FOREIGN_KEY_VIOLATION_SQLSTATE,
 } from "../constants/errors.js";
 import { INLINE_SCREENSHOT_URL_PREFIX, SCREENSHOT_REFERENCE_LOOKUP_BATCH_SIZE } from "../constants/screenshots.js";
+import { switchOnAttachmentColumns } from "./attachment-columns.js";
 import { withDriverErrors } from "./errors.js";
 import type {
   AnnotationRow,
@@ -56,7 +61,13 @@ export type DrizzleStore = SitepingStore &
   Required<
     Pick<
       SitepingStore,
-      "verifyProjectOwnership" | "createFeedbackIfAbsent" | "addComment" | "addCommentIfAbsent" | "deleteComment"
+      | "verifyProjectOwnership"
+      | "createFeedbackIfAbsent"
+      | "addComment"
+      | "addCommentIfAbsent"
+      | "deleteComment"
+      | "attachmentUrls"
+      | "canKeepAttachments"
     >
   >;
 
@@ -168,12 +179,41 @@ export class DrizzleSitepingStore implements DrizzleStore {
   private readonly logger: DrizzleStoreLogger;
   private readonly now: () => Date;
   private inlineScreenshotWarned = false;
+  /** Whether the database has the `attachments` columns — `null` when the store was built without a fallback. */
+  private readonly attachmentColumns: SchemaProbe | null;
 
-  constructor(gateway: SitepingSqlGateway, options: DrizzleStoreOptions = {}) {
-    this.gateway = withDriverErrors(gateway);
+  /**
+   * @param withoutAttachments - The gateway over the same tables without the
+   *   `attachments` columns: reads and writes go through it until the
+   *   database has them (see `switchOnAttachmentColumns`).
+   */
+  constructor(gateway: SitepingSqlGateway, options: DrizzleStoreOptions = {}, withoutAttachments?: SitepingSqlGateway) {
     this.screenshotStorage = options.screenshotStorage;
     this.logger = options.logger ?? silentLogger;
     this.now = options.now ?? systemClock;
+    if (withoutAttachments) {
+      const switched = switchOnAttachmentColumns(gateway, withoutAttachments, this.logger);
+      this.gateway = withDriverErrors(switched.gateway);
+      this.attachmentColumns = switched.columns;
+    } else {
+      this.gateway = withDriverErrors(gateway);
+      this.attachmentColumns = null;
+    }
+  }
+
+  /**
+   * Whether the database holds the `attachments` columns — `false` on a
+   * deploy ahead of its migration, which the store serves without them.
+   */
+  async canKeepAttachments(): Promise<boolean> {
+    return this.attachmentColumns ? this.attachmentColumns.ready() : true;
+  }
+
+  /** Refuse a message with attachments the database cannot hold yet, rather than drop them. */
+  private async assertAttachmentsStorable(attachments: readonly unknown[] | undefined): Promise<void> {
+    if ((attachments?.length ?? 0) > 0 && !(await this.canKeepAttachments())) {
+      throw new StorePersistenceError(ATTACHMENTS_NOT_MIGRATED);
+    }
   }
 
   /** Throws `StoreDuplicateError` when a feedback with the same `clientId` exists. */
@@ -197,6 +237,7 @@ export class DrizzleSitepingStore implements DrizzleStore {
    *   is discarded first — no committed row references it.
    */
   async createFeedbackIfAbsent(submitted: FeedbackCreateInput): Promise<FeedbackCreateOutcome> {
+    await this.assertAttachmentsStorable(submitted.attachments);
     const data = toStorableValue(submitted);
     const identifiers = { clientId: data.clientId };
     const existing = await persistMutation("createFeedback", identifiers, () => this.findByClientId(data.clientId));
@@ -217,7 +258,8 @@ export class DrizzleSitepingStore implements DrizzleStore {
       // ordinal, so a later insert always lists first.
       now: this.now(),
     });
-    const row: FeedbackRow = { ...feedback, screenshotUrl };
+    // This store keeps attachments: none is an empty list, as the column's default.
+    const row: FeedbackRow = { ...feedback, screenshotUrl, attachments: data.attachments ?? [] };
 
     let inserted: boolean;
     try {
@@ -377,6 +419,16 @@ export class DrizzleSitepingStore implements DrizzleStore {
   }
 
   /**
+   * The attachment URLs of a feedback (its own and its thread's), a reply, a
+   * project or every row — read from the `attachments` columns, which every
+   * table of this adapter has.
+   */
+  async attachmentUrls(scope: AttachmentScope): Promise<string[]> {
+    const values = await this.gateway.findAttachments(toStorableValue(scope));
+    return values.flatMap((value) => attachmentUrlsIn(value));
+  }
+
+  /**
    * Add a comment as the last of its thread, in one statement that also
    * checks the feedback, the cap on `client` comments and the `clientId` —
    * atomic across store instances and processes, except that posts racing
@@ -398,9 +450,14 @@ export class DrizzleSitepingStore implements DrizzleStore {
    * posts exactly one reports `created: true`.
    */
   async addCommentIfAbsent(submittedFeedbackId: string, submitted: CommentCreateInput): Promise<CommentCreateOutcome> {
+    await this.assertAttachmentsStorable(submitted.attachments);
     const feedbackId = toStorableText(submittedFeedbackId);
     const data = toStorableValue(submitted);
-    const comment = buildCommentRecord(data, { id: crypto.randomUUID(), feedbackId, now: this.now() });
+    const comment = {
+      ...buildCommentRecord(data, { id: crypto.randomUUID(), feedbackId, now: this.now() }),
+      // This store keeps attachments: none is an empty list, as the column's default.
+      attachments: data.attachments ?? [],
+    };
     const identifiers = { feedbackId, clientId: data.clientId };
     let inserted: boolean;
     try {

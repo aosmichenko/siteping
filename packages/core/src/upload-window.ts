@@ -1,6 +1,6 @@
 /**
  * The upload budget over a shared table — what `@siteping/adapter-prisma`
- * builds its upload limiter on (and any other store can), so the
+ * and `@siteping/adapter-drizzle` build their upload limiters on, so the
  * budget holds across every instance of the handler (serverless functions,
  * a cluster) rather than per process.
  *

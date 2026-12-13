@@ -8,6 +8,7 @@ import {
 } from "../constants/sql.js";
 import { guardedCommentInsert } from "../shared/comments.js";
 import { deletedFeedbackColumns, toDeletedFeedbacks } from "../shared/deletes.js";
+import { isOutdatedSchema } from "../shared/errors.js";
 import { feedbackRecordColumns, newestFeedbackFirst } from "../shared/feedbacks.js";
 import { buildFeedbackWhere, withSearchableMessage } from "../shared/filters.js";
 import type { FeedbackFilter, SitepingSqlGateway } from "../shared/gateway.js";
@@ -195,6 +196,71 @@ export function createPgGateway(
         .where(inArray(sitepingFeedbacks.id, chunkIds))
         .returning(deletedFeedbackColumns(sitepingFeedbacks, { collectScreenshotUrls: true }));
       return toDeletedFeedbacks(rows);
+    },
+    async hasAttachmentColumns() {
+      try {
+        // LIMIT 0: the column is resolved when the statement is prepared, no row is read.
+        await Promise.all([
+          db.select({ attachments: sitepingFeedbacks.attachments }).from(sitepingFeedbacks).limit(0),
+          db.select({ attachments: sitepingComments.attachments }).from(sitepingComments).limit(0),
+        ]);
+        return true;
+      } catch (error) {
+        if (isOutdatedSchema(error)) return false;
+        throw error;
+      }
+    },
+    async findAttachments(scope) {
+      const feedbackAttachments = { attachments: sitepingFeedbacks.attachments };
+      const commentAttachments = { attachments: sitepingComments.attachments };
+      const values = (rows: ReadonlyArray<{ attachments: unknown }>) => rows.map((row) => row.attachments);
+      switch (scope.kind) {
+        case "comment":
+          return values(
+            await db
+              .select(commentAttachments)
+              .from(sitepingComments)
+              .where(and(eq(sitepingComments.id, scope.commentId), eq(sitepingComments.feedbackId, scope.feedbackId))),
+          );
+        case "feedback": {
+          const [own, thread] = await Promise.all([
+            db.select(feedbackAttachments).from(sitepingFeedbacks).where(eq(sitepingFeedbacks.id, scope.id)),
+            db.select(commentAttachments).from(sitepingComments).where(eq(sitepingComments.feedbackId, scope.id)),
+          ]);
+          return [...values(own), ...values(thread)];
+        }
+        case "project": {
+          const inProject = eq(sitepingFeedbacks.projectName, scope.projectName);
+          const [own, thread] = await Promise.all([
+            db.select(feedbackAttachments).from(sitepingFeedbacks).where(inProject),
+            db
+              .select(commentAttachments)
+              .from(sitepingComments)
+              .where(
+                inArray(
+                  sitepingComments.feedbackId,
+                  db.select({ id: sitepingFeedbacks.id }).from(sitepingFeedbacks).where(inProject),
+                ),
+              ),
+          ]);
+          return [...values(own), ...values(thread)];
+        }
+        case "all": {
+          // Only rows that carry something: the sweep reads this, and most
+          // messages hold the column's empty default.
+          const [own, thread] = await Promise.all([
+            db
+              .select(feedbackAttachments)
+              .from(sitepingFeedbacks)
+              .where(sql`${sitepingFeedbacks.attachments} <> '[]'::jsonb`),
+            db
+              .select(commentAttachments)
+              .from(sitepingComments)
+              .where(sql`${sitepingComments.attachments} <> '[]'::jsonb`),
+          ]);
+          return [...values(own), ...values(thread)];
+        }
+      }
     },
     async findReferencedScreenshotUrls(screenshotUrls) {
       const rows = await db

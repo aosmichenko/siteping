@@ -34,3 +34,30 @@ describe("withDriverErrors", () => {
     for (const secret of parameters) expect(logged).not.toContain(secret);
   });
 });
+
+describe("withDriverErrors — a schema behind the tables", () => {
+  const failing = (error: unknown) =>
+    withDriverErrors({ findProjectName: async () => Promise.reject(error) } as unknown as SitepingSqlGateway);
+
+  it("names the migration for an undefined table or column, keeping the driver's error as the cause", async () => {
+    for (const driverError of [
+      Object.assign(new Error('column "attachments" does not exist'), { code: "42703" }),
+      Object.assign(new Error('relation "siteping_comments" does not exist'), { code: "42P01" }),
+      Object.assign(new Error("SQLITE_ERROR: no such column: attachments"), { code: "SQLITE_ERROR" }),
+    ]) {
+      const rejection = await failing(driverError)
+        .findProjectName("id")
+        .catch((error: unknown) => error);
+      expect((rejection as Error).message).toContain("npx drizzle-kit migrate");
+      expect(((rejection as Error).cause as Error).message).toBe(driverError.message);
+    }
+  });
+
+  it("leaves any other failure as it was", async () => {
+    const other = Object.assign(new Error("duplicate key value"), { code: "23505" });
+    const rejection = await failing(other)
+      .findProjectName("id")
+      .catch((error: unknown) => error);
+    expect((rejection as Error).message).toBe("duplicate key value");
+  });
+});

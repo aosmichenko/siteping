@@ -1014,6 +1014,9 @@ for (const dialect of dialects) {
         },
         { logger },
       );
+      // The store checks the attachments columns once, on its first call: done before counting.
+      await store.canKeepAttachments();
+      driverCalls = 0;
 
       await store.deleteAllFeedbacks("site");
 
@@ -1349,6 +1352,9 @@ for (const dialect of dialects) {
         },
         { logger },
       );
+      // The store checks the attachments columns once, on its first call: done before recording.
+      await store.canKeepAttachments();
+      statements.length = 0;
 
       await expect(store.addComment(feedback.id, commentInput())).rejects.toSatisfy(isStorePersistence);
       // On an unreachable database, a lookup would wait for a second driver timeout.

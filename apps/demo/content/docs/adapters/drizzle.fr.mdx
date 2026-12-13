@@ -153,6 +153,30 @@ Les deux factories acceptent les mêmes options :
 
 **Gros projets.** Avec un `delete`, `deleteAllFeedbacks` doit relire les URLs supprimées : il supprime donc le projet par tranches de 500 lignes — chaque tranche de façon atomique, ses captures nettoyées avant la suivante — et aucune réponse du driver ni liste en mémoire ne grossit avec le projet. Si une tranche échoue, l'appel lève `StorePersistenceError` : les tranches précédentes restent supprimées et nettoyées, et relancer l'appel supprime le reste. L'appel ne rend la main qu'une fois le projet vide, même quand une autre suppression du même projet tourne en parallèle (un double clic, une requête relancée). Si la base garde des lignes qu'on lui demande de supprimer — une politique de sécurité au niveau des lignes ou un trigger qui ignore les suppressions —, il lève `StorePersistenceError` au lieu de réessayer indéfiniment. Sans `delete`, tout le projet part en une seule instruction atomique.
 
+## Pièces jointes
+
+`siteping_feedbacks` et `siteping_comments` portent une colonne `attachments`, les [pièces jointes](/fr/docs/attachments) de chaque message : `jsonb NOT NULL DEFAULT '[]'` sur PostgreSQL, du `text` JSON `NOT NULL DEFAULT '[]'` sur libSQL. Un schéma exporté avant elle gagne la colonne la prochaine fois que vous générez et appliquez la migration (`npx drizzle-kit generate`, puis `npx drizzle-kit migrate`).
+
+Un déploiement livré avant sa migration continue de fonctionner : le store constate l'absence des colonnes, journalise une fois les commandes à lancer, et sert les feedbacks et les réponses sans pièces jointes (l'`attachments` de chaque enregistrement vaut `[]`). Les listes n'annoncent pas `capabilities.attachments` (pas de bouton Joindre), et les envois comme les messages portant des pièces jointes répondent `503` tant que les colonnes n'existent pas. Le store revérifie toutes les 30 secondes : la migration prend effet sans redémarrage.
+
+Un hôte qui a typé ses propres tables avec `SitepingPgTables` ou `SitepingSqliteTables` voit la nouvelle colonne dans ces types.
+
+### Un budget d'envoi pour toutes les instances
+
+Un budget d'envoi que toutes les instances du handler partagent compte dans une table de plus, `siteping_upload_windows` : exportez-la, migrez-la, et passez le limiteur comme `media.uploadLimit.limiter` (voir [Un budget pour toutes les instances](/fr/docs/attachments#un-budget-pour-toutes-les-instances)). Rien ne lit ni n'écrit la table sinon.
+
+```ts
+// db/schema.ts — PostgreSQL
+import { createSitepingPgUploadWindowsTable } from "@siteping/adapter-drizzle/pg";
+export const sitepingUploadWindows = createSitepingPgUploadWindowsTable();
+
+// app/api/siteping/route.ts
+import { createPgUploadLimiter } from "@siteping/adapter-drizzle/pg";
+media: { storage, uploadLimit: { limiter: createPgUploadLimiter(db, sitepingUploadWindows) } },
+```
+
+Sur libSQL, `createSitepingSqliteUploadWindowsTable` et `createLibSQLUploadLimiter` depuis `@siteping/adapter-drizzle/libsql`. Chaque envoi est un seul `INSERT … ON CONFLICT DO UPDATE … WHERE` dans les limites du budget (SQLite 3.35 ou plus récent sur libSQL) ; les lignes des fenêtres passées sont supprimées à mesure que de nouvelles s'ouvrent.
+
 ## Garanties de concurrence
 
 - **Les soumissions en double sont atomiques.** Le store implémente `createFeedbackIfAbsent` : l'index unique sur `client_id` et `ON CONFLICT DO NOTHING` arbitrent les soumissions concurrentes d'un même feedback, entre instances du store et entre processus. Un seul appelant obtient `created: true`, donc le handler ne notifie vos webhooks qu'une fois, quelle que soit l'instance du serveur atteinte par chaque requête. Les réponses ont droit au même traitement via `addCommentIfAbsent`, pour le webhook `comment.created` et `onCommentCreated`.

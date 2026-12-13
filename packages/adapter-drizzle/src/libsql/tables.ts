@@ -3,9 +3,18 @@ import type {
   DiagnosticsSnapshot,
   FeedbackStatus,
   FeedbackType,
+  MediaAttachment,
   ScreenshotRegion,
 } from "@siteping/core";
-import { index, integer, real, sqliteTable, text, uniqueIndex } from "drizzle-orm/sqlite-core";
+import {
+  index,
+  integer,
+  real,
+  type SQLiteColumnBuilderBase,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from "drizzle-orm/sqlite-core";
 import { DEFAULT_SITEPING_TABLE_NAMES, type SitepingTableNames } from "../constants/table-names.js";
 
 /**
@@ -23,6 +32,30 @@ import { DEFAULT_SITEPING_TABLE_NAMES, type SitepingTableNames } from "../consta
  * first" ordering — never redeclare it `WITHOUT ROWID`.
  */
 export function createSitepingSqliteTables(names: SitepingTableNames = DEFAULT_SITEPING_TABLE_NAMES) {
+  return buildSitepingSqliteTables(names, sqliteAttachmentsColumn);
+}
+
+export type SitepingSqliteTables = ReturnType<typeof createSitepingSqliteTables>;
+
+/** The `attachments` column of both tables — a fresh builder per call: a column belongs to one table. */
+const sqliteAttachmentsColumn = () => ({
+  // Uploaded images and videos, in attach order; `[]` when there are none.
+  attachments: text("attachments", { mode: "json" }).$type<MediaAttachment[]>().notNull().default([]),
+});
+
+/**
+ * The same tables without the `attachments` columns — see
+ * `createPgTablesWithoutAttachments`.
+ * @internal
+ */
+export function createSqliteTablesWithoutAttachments(names: SitepingTableNames): SitepingSqliteTables {
+  return buildSitepingSqliteTables(names, () => ({})) as unknown as SitepingSqliteTables;
+}
+
+function buildSitepingSqliteTables<Extra extends Record<string, SQLiteColumnBuilderBase>>(
+  names: SitepingTableNames,
+  extraColumns: () => Extra,
+) {
   const sitepingFeedbacks = sqliteTable(
     names.feedbacks,
     {
@@ -36,6 +69,7 @@ export function createSitepingSqliteTables(names: SitepingTableNames = DEFAULT_S
       screenshotUrl: text("screenshot_url"),
       screenshotRegion: text("screenshot_region", { mode: "json" }).$type<ScreenshotRegion>(),
       diagnostics: text("diagnostics", { mode: "json" }).$type<DiagnosticsSnapshot>(),
+      ...extraColumns(),
       viewport: text("viewport").notNull(),
       userAgent: text("user_agent").notNull(),
       authorName: text("author_name").notNull(),
@@ -106,6 +140,7 @@ export function createSitepingSqliteTables(names: SitepingTableNames = DEFAULT_S
       authorRole: text("author_role").$type<CommentAuthorRole>().notNull().default("client"),
       clientId: text("client_id").notNull(),
       createdAt: integer("created_at", { mode: "timestamp_ms" }).notNull(),
+      ...extraColumns(),
       // Posting index within the thread, assigned by the insert itself: breaks `createdAt`
       // ties so a thread reads in posting order. Rows the host application inserts without
       // it default to 0 and keep their `createdAt` order.
@@ -119,5 +154,3 @@ export function createSitepingSqliteTables(names: SitepingTableNames = DEFAULT_S
 
   return { sitepingFeedbacks, sitepingAnnotations, sitepingComments };
 }
-
-export type SitepingSqliteTables = ReturnType<typeof createSitepingSqliteTables>;

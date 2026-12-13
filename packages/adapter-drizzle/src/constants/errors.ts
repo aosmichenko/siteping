@@ -22,6 +22,27 @@ export const DRIZZLE_QUERY_ERROR_MESSAGE_PREFIX = "Failed query:";
  */
 export const FOREIGN_KEY_VIOLATION_SQLSTATE = "23503";
 
+/** SQLSTATEs of a schema behind the adapter's tables: an undefined table, an undefined column. */
+export const OUTDATED_SCHEMA_SQLSTATES: ReadonlySet<string> = new Set(["42P01", "42703"]);
+
+/** SQLite's message for the same, behind its generic `SQLITE_ERROR` code. */
+export const OUTDATED_SCHEMA_SQLITE_MESSAGE = /no such (table|column)/i;
+
+/** Logged once when the store finds the `attachments` columns missing — it keeps working without them. */
+export const ATTACHMENTS_OFF_WARNING =
+  "[siteping] DrizzleStore: the database has no `attachments` columns yet — attachments are off until they exist " +
+  "(checked again every 30 seconds, no restart needed). Generate and apply the migration: npx drizzle-kit generate, " +
+  "then npx drizzle-kit migrate.";
+
+/** Why a message carrying attachments is refused while the columns are missing. */
+export const ATTACHMENTS_NOT_MIGRATED =
+  "[siteping] DrizzleStore: attachments cannot be stored before the database has the `attachments` columns";
+
+/** What an outdated schema is told to do — the error a failed query ends in carries it. */
+export const OUTDATED_SCHEMA_HINT =
+  "[siteping] DrizzleStore: a SitePing table or column is missing from the database. Generate and apply the " +
+  "migration (npx drizzle-kit generate, then npx drizzle-kit migrate) before deploying this version.";
+
 /**
  * Own properties of a driver error that tell what failed without quoting
  * the statement or its values — the only ones the store keeps: Node.js

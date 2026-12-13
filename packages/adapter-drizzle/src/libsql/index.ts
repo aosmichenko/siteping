@@ -1,10 +1,14 @@
-import { is } from "drizzle-orm";
+import { getTableName, is } from "drizzle-orm";
 import { LibSQLDatabase } from "drizzle-orm/libsql/driver-core";
 import { DRIZZLE_STORE_MESSAGE_PREFIX } from "../constants/errors.js";
 import { primaryOf } from "../shared/replicas.js";
 import { DrizzleSitepingStore, type DrizzleStore, type DrizzleStoreOptions } from "../shared/store.js";
 import { type AnyLibSQLDatabase, createLibSQLGateway } from "./gateway.js";
-import { createSitepingSqliteTables, type SitepingSqliteTables } from "./tables.js";
+import {
+  createSitepingSqliteTables,
+  createSqliteTablesWithoutAttachments,
+  type SitepingSqliteTables,
+} from "./tables.js";
 
 export type { FeedbackRecord, ScreenshotStorage, SitepingStore } from "@siteping/core";
 export {
@@ -19,10 +23,19 @@ export {
   StorePersistenceError,
   StoreValueTooLongError,
 } from "@siteping/core";
-export { DEFAULT_SITEPING_TABLE_NAMES, type SitepingTableNames } from "../constants/table-names.js";
+export {
+  DEFAULT_SITEPING_TABLE_NAMES,
+  DEFAULT_UPLOAD_WINDOWS_TABLE_NAME,
+  type SitepingTableNames,
+} from "../constants/table-names.js";
 export type { DrizzleStore, DrizzleStoreLogger, DrizzleStoreOptions } from "../shared/store.js";
 export type { AnyLibSQLDatabase } from "./gateway.js";
 export { createSitepingSqliteTables, type SitepingSqliteTables } from "./tables.js";
+export {
+  createLibSQLUploadLimiter,
+  createSitepingSqliteUploadWindowsTable,
+  type SitepingSqliteUploadWindowsTable,
+} from "./upload-limiter.js";
 
 export interface LibSQLSitepingStoreOptions extends DrizzleStoreOptions {
   /** Tables built with `createSitepingSqliteTables` — pass them when you customized the names. */
@@ -59,5 +72,15 @@ export function createLibSQLSitepingStore(
     );
   }
   const { tables = createSitepingSqliteTables(), ...storeOptions } = options;
-  return new DrizzleSitepingStore(createLibSQLGateway(primary, tables), storeOptions);
+  // Until the database has the `attachments` columns, the store works through tables without them.
+  const withoutAttachments = createSqliteTablesWithoutAttachments({
+    feedbacks: getTableName(tables.sitepingFeedbacks),
+    annotations: getTableName(tables.sitepingAnnotations),
+    comments: getTableName(tables.sitepingComments),
+  });
+  return new DrizzleSitepingStore(
+    createLibSQLGateway(primary, tables),
+    storeOptions,
+    createLibSQLGateway(primary, withoutAttachments),
+  );
 }

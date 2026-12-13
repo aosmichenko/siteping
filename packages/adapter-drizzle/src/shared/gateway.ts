@@ -1,4 +1,11 @@
-import type { AnnotationRecord, CommentRecord, FeedbackQuery, FeedbackRecord, FeedbackStatus } from "@siteping/core";
+import type {
+  AnnotationRecord,
+  AttachmentScope,
+  CommentRecord,
+  FeedbackQuery,
+  FeedbackRecord,
+  FeedbackStatus,
+} from "@siteping/core";
 
 /** A stored feedback row — the record without its annotations and comments relations. */
 export type FeedbackRow = Omit<FeedbackRecord, "annotations" | "comments">;
@@ -104,6 +111,18 @@ export interface SitepingSqlGateway {
    * shares across rows. The caller bounds the list size.
    */
   findReferencedScreenshotUrls(screenshotUrls: readonly string[]): Promise<Set<string>>;
+  /**
+   * The `attachments` values of the feedback and comment rows `scope` names
+   * (a feedback and its thread, one comment, a project, every row) — as the
+   * driver returns them; the store extracts the URLs.
+   */
+  findAttachments(scope: AttachmentScope): Promise<unknown[]>;
+  /**
+   * Whether both tables have their `attachments` column: `false` when the
+   * database answers that a column is missing (a deploy ahead of its
+   * migration), any other failure rejects.
+   */
+  hasAttachmentColumns(): Promise<boolean>;
 }
 
 /** What a feedback delete reads back from the removed rows. */

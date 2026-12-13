@@ -1,5 +1,11 @@
 import { DrizzleQueryError } from "drizzle-orm";
-import { DRIVER_ERROR_DIAGNOSTIC_FIELDS, DRIZZLE_QUERY_ERROR_MESSAGE_PREFIX } from "../constants/errors.js";
+import {
+  DRIVER_ERROR_DIAGNOSTIC_FIELDS,
+  DRIZZLE_QUERY_ERROR_MESSAGE_PREFIX,
+  OUTDATED_SCHEMA_HINT,
+  OUTDATED_SCHEMA_SQLITE_MESSAGE,
+  OUTDATED_SCHEMA_SQLSTATES,
+} from "../constants/errors.js";
 import type { SitepingSqlGateway } from "./gateway.js";
 
 /**
@@ -45,9 +51,26 @@ function withoutStatement(error: unknown, above: readonly unknown[] = []): unkno
 }
 
 /**
+ * Whether `error`, or one of its `cause` chain, says the database lacks a
+ * table or a column — the migration of an upgrade not applied yet.
+ */
+export function isOutdatedSchema(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let current = error; current instanceof Error && !seen.has(current); current = current.cause) {
+    seen.add(current);
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === "string" && OUTDATED_SCHEMA_SQLSTATES.has(code)) return true;
+    if (OUTDATED_SCHEMA_SQLITE_MESSAGE.test(current.message)) return true;
+  }
+  return false;
+}
+
+/**
  * `gateway`, with every call rejecting with {@link withoutStatement} its
  * error: no error the store throws, or wraps as a `cause`, carries the
- * statement or its parameters.
+ * statement or its parameters. An error that says a table or a column is
+ * missing comes wrapped in one naming the fix ({@link OUTDATED_SCHEMA_HINT}),
+ * which the handler logs.
  */
 export function withDriverErrors(gateway: SitepingSqlGateway): SitepingSqlGateway {
   return new Proxy(gateway, {
@@ -58,7 +81,8 @@ export function withDriverErrors(gateway: SitepingSqlGateway): SitepingSqlGatewa
         try {
           return await member.apply(target, args);
         } catch (error) {
-          throw withoutStatement(error);
+          const safe = withoutStatement(error);
+          throw isOutdatedSchema(safe) ? new Error(OUTDATED_SCHEMA_HINT, { cause: safe }) : safe;
         }
       };
     },

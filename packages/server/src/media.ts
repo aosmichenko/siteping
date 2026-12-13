@@ -66,7 +66,8 @@ export function resolveMedia(
     throw new SitepingConfigError(
       "CONFIG_MEDIA_INVALID",
       "[siteping] createSitepingHandler: `media` needs a store that keeps attachments (one implementing " +
-        "`attachmentUrls`). With Prisma, run `npx @siteping/cli sync` and regenerate the client.",
+        "`attachmentUrls`). With Prisma, run `npx @siteping/cli sync` and regenerate the client; with Drizzle, " +
+        "migrate the `attachments` columns.",
     );
   }
   const { storage, mimeTypes = ATTACHMENT_MIME_TYPES } = media;
