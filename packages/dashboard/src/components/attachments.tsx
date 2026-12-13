@@ -243,7 +243,9 @@ export function useAttachmentPicker(
         }
         let previewUrl: string | null = null;
         try {
-          previewUrl = URL.createObjectURL(file);
+          // A blob of the checked attachment type, never the file's own: whatever
+          // type the file claimed, its preview URL can only be an image or a video.
+          previewUrl = URL.createObjectURL(new Blob([file], { type: mimeType }));
         } catch {
           previewUrl = null;
         }
