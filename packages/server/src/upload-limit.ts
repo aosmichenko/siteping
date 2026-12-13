@@ -15,8 +15,8 @@ import { SitepingConfigError } from "@siteping/core";
  *
  * `createMemoryUploadLimiter` keeps the counts in the process. Behind several
  * instances (serverless, a cluster), count in your database —
- * `createPrismaUploadLimiter`, or the Drizzle adapters' `create…UploadLimiter`
- * — or over any shared store with `createSharedUploadLimiter` (Redis,
+ * `createPrismaUploadLimiter` — or over any shared store with
+ * `createSharedUploadLimiter` (Redis,
  * Upstash: one conditional increment per upload).
  */
 export interface UploadLimiter {

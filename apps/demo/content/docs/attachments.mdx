@@ -9,7 +9,7 @@ Attachments are off until you give the server a media storage. Clients learn it 
 
 ## Turning them on
 
-The store must keep attachments: `@siteping/adapter-memory`, `@siteping/adapter-localstorage` and `@siteping/adapter-drizzle` do; with Prisma, run `npx @siteping/cli sync` so the schema has the `attachments` columns, then regenerate the client. Over a store that keeps none, `createSitepingHandler` refuses `media` at startup (`CONFIG_MEDIA_INVALID`) rather than take files no message could hold.
+The store must keep attachments: `@siteping/adapter-memory` and `@siteping/adapter-localstorage` do; with Prisma, run `npx @siteping/cli sync` so the schema has the `attachments` columns, then regenerate the client. Over a store that keeps none, `createSitepingHandler` refuses `media` at startup (`CONFIG_MEDIA_INVALID`) rather than take files no message could hold.
 
 ```ts
 // app/api/siteping/route.ts
@@ -155,18 +155,12 @@ media: {
 
 ### One budget for every instance
 
-The database adapters count in a table every instance shares, `siteping_upload_windows`: one row per key and hour, each upload one atomic conditional update (an insert for an hour's first), rows of past hours deleted as new ones open.
+The Prisma adapter counts in a table every instance shares, `SitepingUploadWindow`: one row per key and hour, each upload one atomic conditional update (an insert for an hour's first), rows of past hours deleted as new ones open.
 
 ```ts
 // Prisma: `npx @siteping/cli sync` adds the SitepingUploadWindow model; push or migrate it.
 import { createPrismaUploadLimiter } from "@siteping/adapter-prisma";
 media: { storage, uploadLimit: { limiter: createPrismaUploadLimiter(prisma, { maxUploads: 200 }) } },
-
-// Drizzle, PostgreSQL: export the table from your schema, generate and apply the migration.
-import { createPgUploadLimiter, createSitepingPgUploadWindowsTable } from "@siteping/adapter-drizzle/pg";
-export const sitepingUploadWindows = createSitepingPgUploadWindowsTable();
-media: { storage, uploadLimit: { limiter: createPgUploadLimiter(db, sitepingUploadWindows) } },
-// libSQL / Turso: createLibSQLUploadLimiter and createSitepingSqliteUploadWindowsTable from "@siteping/adapter-drizzle/libsql".
 ```
 
 The limiter takes the limits itself (`maxUploads`, `maxBytes`, `windowMs`; 500 uploads and 2 GiB per hour by default); `key` still picks what a budget counts against. Its windows are aligned on the clock (14:00 to 15:00), where the in-process limiter opens one with a key's first upload. While the table cannot be reached (a deploy ahead of its migration, the database down), it counts in the process and says so once, so uploads go on. For another shared store (Redis, Upstash), `createSharedUploadLimiter(count)` from `@siteping/server` takes one function: count an upload in a window unless it would pass the budget.
@@ -197,7 +191,7 @@ Slack and Discord messages say what a feedback or a reply carries (`2 images, 1 
 | `name` | `string` | The file name, 1 to 200 characters, for display |
 | `size` | `number` | Bytes |
 
-Feedbacks and comments carry `attachments`, a list in the order they were attached: `[]` when there are none. The stores keep it in an `attachments` JSON column on both tables — run `npx @siteping/cli sync` (Prisma), or migrate (Drizzle: `jsonb NOT NULL DEFAULT '[]'` on PostgreSQL, `text NOT NULL DEFAULT '[]'` on SQLite; see [Drizzle, attachments](/docs/adapters/drizzle#attachments)). A database deployed without the columns keeps working without attachments: the store logs the migration to run once, lists advertise no `capabilities.attachments` (no Attach button), uploads and messages carrying attachments answer `503`, and attachments turn on by themselves once the columns exist (checked every 30 seconds, no restart).
+Feedbacks and comments carry `attachments`, a list in the order they were attached: `[]` when there are none. The stores keep it in an `attachments` JSON column on both tables — run `npx @siteping/cli sync` (Prisma; see [Prisma, attachments](/docs/adapters/prisma#attachments)). A database deployed without the columns keeps working without attachments: the store logs the migration to run once, lists advertise no `capabilities.attachments` (no Attach button), uploads and messages carrying attachments answer `503`, and attachments turn on by themselves once the columns exist (checked every 30 seconds, no restart).
 
 ## HTTP API
 

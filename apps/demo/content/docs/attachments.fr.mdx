@@ -9,7 +9,7 @@ Les pièces jointes sont désactivées tant que le serveur n'a pas de stockage d
 
 ## Les activer
 
-Le store doit garder les pièces jointes : `@siteping/adapter-memory`, `@siteping/adapter-localstorage` et `@siteping/adapter-drizzle` le font ; avec Prisma, lancez `npx @siteping/cli sync` pour que le schéma ait les colonnes `attachments`, puis régénérez le client. Sur un store qui n'en garde aucune, `createSitepingHandler` refuse `media` au démarrage (`CONFIG_MEDIA_INVALID`) plutôt que d'accepter des fichiers qu'aucun message ne pourrait porter.
+Le store doit garder les pièces jointes : `@siteping/adapter-memory` et `@siteping/adapter-localstorage` le font ; avec Prisma, lancez `npx @siteping/cli sync` pour que le schéma ait les colonnes `attachments`, puis régénérez le client. Sur un store qui n'en garde aucune, `createSitepingHandler` refuse `media` au démarrage (`CONFIG_MEDIA_INVALID`) plutôt que d'accepter des fichiers qu'aucun message ne pourrait porter.
 
 ```ts
 // app/api/siteping/route.ts
@@ -155,18 +155,12 @@ media: {
 
 ### Un budget pour toutes les instances
 
-Les adaptateurs de base de données comptent dans une table que toutes les instances partagent, `siteping_upload_windows` : une ligne par clé et par heure, chaque envoi une mise à jour conditionnelle atomique (une insertion pour le premier de l'heure), les lignes des heures passées supprimées à mesure que de nouvelles s'ouvrent.
+L'adaptateur Prisma compte dans une table que toutes les instances partagent, `SitepingUploadWindow` : une ligne par clé et par heure, chaque envoi une mise à jour conditionnelle atomique (une insertion pour le premier de l'heure), les lignes des heures passées supprimées à mesure que de nouvelles s'ouvrent.
 
 ```ts
 // Prisma : `npx @siteping/cli sync` ajoute le modèle SitepingUploadWindow ; poussez-le ou migrez-le.
 import { createPrismaUploadLimiter } from "@siteping/adapter-prisma";
 media: { storage, uploadLimit: { limiter: createPrismaUploadLimiter(prisma, { maxUploads: 200 }) } },
-
-// Drizzle, PostgreSQL : exportez la table de votre schéma, générez et appliquez la migration.
-import { createPgUploadLimiter, createSitepingPgUploadWindowsTable } from "@siteping/adapter-drizzle/pg";
-export const sitepingUploadWindows = createSitepingPgUploadWindowsTable();
-media: { storage, uploadLimit: { limiter: createPgUploadLimiter(db, sitepingUploadWindows) } },
-// libSQL / Turso : createLibSQLUploadLimiter et createSitepingSqliteUploadWindowsTable depuis "@siteping/adapter-drizzle/libsql".
 ```
 
 Le limiteur prend lui-même les limites (`maxUploads`, `maxBytes`, `windowMs` ; 500 envois et 2 Gio par heure par défaut) ; `key` choisit toujours ce contre quoi un budget compte. Ses fenêtres sont calées sur l'horloge (de 14 h à 15 h), là où le limiteur en mémoire en ouvre une au premier envoi d'une clé. Tant que la table est injoignable (un déploiement en avance sur sa migration, la base en panne), il compte dans le processus et le signale une fois : les envois continuent. Pour un autre stockage partagé (Redis, Upstash), `createSharedUploadLimiter(count)` de `@siteping/server` prend une seule fonction : compter un envoi dans une fenêtre, sauf s'il dépasserait le budget.
@@ -197,7 +191,7 @@ Les messages Slack et Discord disent ce que porte un feedback ou une réponse (`
 | `name` | `string` | Le nom du fichier, de 1 à 200 caractères, pour l'affichage |
 | `size` | `number` | Octets |
 
-Les feedbacks et les commentaires portent `attachments`, une liste dans l'ordre où les fichiers ont été joints : `[]` quand il n'y en a pas. Les stores la gardent dans une colonne JSON `attachments` sur les deux tables — lancez `npx @siteping/cli sync` (Prisma), ou migrez (Drizzle : `jsonb NOT NULL DEFAULT '[]'` sur PostgreSQL, `text NOT NULL DEFAULT '[]'` sur SQLite ; voir [Drizzle, pièces jointes](/fr/docs/adapters/drizzle#pièces-jointes)). Une base déployée sans les colonnes continue de fonctionner sans pièces jointes : le store journalise une fois la migration à lancer, les listes n'annoncent pas de `capabilities.attachments` (pas de bouton Joindre), les envois et les messages portant des pièces jointes répondent `503`, et les pièces jointes s'activent d'elles-mêmes dès que les colonnes existent (vérifié toutes les 30 secondes, sans redémarrage).
+Les feedbacks et les commentaires portent `attachments`, une liste dans l'ordre où les fichiers ont été joints : `[]` quand il n'y en a pas. Les stores la gardent dans une colonne JSON `attachments` sur les deux tables — lancez `npx @siteping/cli sync` (Prisma ; voir [Prisma, pièces jointes](/fr/docs/adapters/prisma#pièces-jointes)). Une base déployée sans les colonnes continue de fonctionner sans pièces jointes : le store journalise une fois la migration à lancer, les listes n'annoncent pas de `capabilities.attachments` (pas de bouton Joindre), les envois et les messages portant des pièces jointes répondent `503`, et les pièces jointes s'activent d'elles-mêmes dès que les colonnes existent (vérifié toutes les 30 secondes, sans redémarrage).
 
 ## API HTTP
 
