@@ -177,11 +177,26 @@ export interface SitepingLifecycleHooks<Principal> {
 export interface SitepingMediaOptions {
   /** Where the files go — `createMediaStorage` from `@siteping/screenshot-storage`, or your own. */
   storage: MediaStorage;
-  /** Accepted content types — every `ATTACHMENT_MIME_TYPES` entry by default. */
+  /**
+   * Accepted content types — every `ATTACHMENT_MIME_TYPES` entry by default.
+   * A subset only (no SVG, ever: opened directly, it runs scripts with the
+   * origin that serves it); anything else refuses to start.
+   */
   mimeTypes?: ReadonlyArray<AttachmentMimeType> | undefined;
-  /** Largest image accepted, in bytes — 10 MiB by default. */
+  /**
+   * Largest image accepted, in bytes — 10 MiB by default, a phone photo with
+   * room to spare (the widget redraws photos at 4096 px at most). Through
+   * the media route, an upload is held in this process's memory while it is
+   * checked and stored: this is also the memory one image upload may take.
+   */
   maxImageBytes?: number | undefined;
-  /** Largest video accepted, in bytes — 100 MiB by default. */
+  /**
+   * Largest video accepted, in bytes — 100 MiB by default, a few minutes of
+   * screen recording. Through the media route, each upload in flight holds
+   * up to this much memory: lower it on a small server, or send files
+   * straight to the bucket (`createMediaStorage(s3, { directUpload: true })`).
+   * 4 MiB by default on a serverless platform, see `recording`.
+   */
   maxVideoBytes?: number | undefined;
   /**
    * Whether clients may offer to record the screen (the widget's Record

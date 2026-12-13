@@ -9,11 +9,18 @@
  * count an upload in a window unless it would pass the budget.
  */
 
-/** Default uploads per key and window. */
+/**
+ * Default uploads per key and window — far above what a project's reviewers
+ * attach in an hour (6 files a message), far below what a script would.
+ */
 export const DEFAULT_UPLOAD_LIMIT_COUNT = 500;
-/** Default bytes per key and window: 2 GiB. */
+/**
+ * Default bytes per key and window: 2 GiB — twenty of the largest videos
+ * (100 MiB), what a busy hour of screen recordings needs, and a ceiling on
+ * what one project can put in your storage per hour.
+ */
 export const DEFAULT_UPLOAD_LIMIT_BYTES = 2 * 1024 * 1024 * 1024;
-/** Default window: one hour. */
+/** Default window: one hour — long enough to stop a burst, short enough that a legitimate team waits minutes, not a day. */
 export const DEFAULT_UPLOAD_LIMIT_WINDOW_MS = 60 * 60 * 1000;
 
 /** One upload to count — see {@link CountUpload}. */
@@ -26,7 +33,9 @@ export interface UploadWindowCount {
   expiresAt: Date;
   /** The upload's size — at most `maxBytes`. */
   bytes: number;
+  /** Most uploads the window may count: refuse when it already holds this many. */
   maxUploads: number;
+  /** Most bytes the window may count: refuse when this upload would pass it. */
   maxBytes: number;
 }
 
@@ -59,6 +68,12 @@ export interface SharedUploadLimitOptions {
 
 /** The `UploadLimiter` shape of `@siteping/server`: `null` lets an upload through, a number of milliseconds refuses it. */
 export interface SharedUploadLimiter {
+  /**
+   * Count an upload of `bytes` (what it announces) against `key`'s budget.
+   * Resolves `null` when it was counted, else the milliseconds until the
+   * window ends and a retry may pass — also for an upload larger than the
+   * whole byte budget, which no window can take.
+   */
   take(key: string, bytes: number): Promise<number | null>;
 }
 

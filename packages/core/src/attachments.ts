@@ -10,6 +10,7 @@
 
 /** What an attachment shows: a picture or a video. */
 export const ATTACHMENT_KINDS = ["image", "video"] as const;
+/** `image` or `video` — how clients show an attachment (a thumbnail, or a player), stamped from its type. */
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 /**
@@ -27,6 +28,7 @@ export const ATTACHMENT_VIDEO_TYPES = ["video/mp4", "video/webm", "video/quickti
 
 /** Every MIME type an attachment may have. */
 export const ATTACHMENT_MIME_TYPES = [...ATTACHMENT_IMAGE_TYPES, ...ATTACHMENT_VIDEO_TYPES] as const;
+/** One of {@link ATTACHMENT_MIME_TYPES}: the closed set an upload's `Content-Type` is checked against. */
 export type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
 
 /** Most attachments one message (a feedback, or one reply) carries. */

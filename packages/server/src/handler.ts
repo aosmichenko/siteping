@@ -68,9 +68,18 @@ function routeByBody<Principal>(
     const body = await pipeline.readJson(entry.value);
     if (!body.ok) return body.response;
     // A step of a direct upload names it: `{ upload: "start" | "finish", … }`.
-    if (upload && hasOwn(body.value, "upload")) return upload(entry.value, body.value);
+    // Only those two values: a feedback a host extended with its own `upload`
+    // field stays a feedback.
+    if (upload && isDirectUploadStep(body.value)) return upload(entry.value, body.value);
     return (hasOwn(body.value, commentKey) ? comment : feedback)(entry.value, body.value);
   };
+}
+
+/** Whether a JSON body is a step of a direct upload. */
+function isDirectUploadStep(body: unknown): boolean {
+  if (!hasOwn(body, "upload")) return false;
+  const step = (body as { upload?: unknown }).upload;
+  return step === "start" || step === "finish";
 }
 
 /** A body that is a file rather than JSON: the media route's. */

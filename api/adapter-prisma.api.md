@@ -204,6 +204,7 @@ export interface PrismaStoreOptions {
 export interface PrismaUploadWindowDelegate {
     create(args: unknown): Promise<unknown>;
     deleteMany(args: unknown): Promise<unknown>;
+    findUnique(args: unknown): Promise<unknown>;
     updateMany(args: unknown): Promise<{
         count: number;
     }>;

@@ -21,11 +21,13 @@ Runtime exports (ESM and CJS):
 - `StorePersistenceError: function`
 - `StoreValueTooLongError: function`
 - `applyFeedbackFilters: function`
+- `attachmentUrlsIn: function`
 - `buildAnnotationRecord: function`
 - `buildCommentRecord: function`
 - `buildFeedbackRecord: function`
 - `clampPagination: function`
 - `createCollectionStore: function`
+- `createSchemaProbe: function`
 - `flattenAnnotation: function`
 - `isClosedStatus: function`
 - `isStoreDuplicate: function`
@@ -112,6 +114,20 @@ export interface AnnotationRecord {
 }
 
 export type AnnotationResponse = Prettify<Serialized<AnnotationRecord>>;
+
+export type AttachmentScope = {
+    commentId: string;
+    feedbackId: string;
+    kind: "comment";
+} | {
+    id: string;
+    kind: "feedback";
+} | {
+    kind: "all";
+} | {
+    kind: "project";
+    projectName: string;
+};
 
 export const CLOSED_FEEDBACK_STATUSES: readonly [
     "resolved",
@@ -330,6 +346,14 @@ export const MAX_COMMENTS_PER_FEEDBACK = 100;
 
 export const MAX_PAGE_LIMIT = 100;
 
+export interface MediaAttachment {
+    kind: AttachmentKind;
+    mimeType: AttachmentMimeType;
+    name: string;
+    size: number;
+    url: string;
+}
+
 export interface NetworkDiagnosticEntry {
     durationMs: number;
     method: string;
@@ -356,6 +380,10 @@ export interface RectData {
     wPct: number;
     xPct: number;
     yPct: number;
+}
+
+export interface SchemaProbe {
+    ready(): Promise<boolean>;
 }
 
 export interface ScreenshotRegion {
@@ -428,6 +456,8 @@ export class StoreValueTooLongError extends Error {
 
 export function applyFeedbackFilters(items: readonly FeedbackRecord[], query: FeedbackQuery): FilterResult;
 
+export function attachmentUrlsIn(value: unknown): string[];
+
 export function buildAnnotationRecord(input: AnnotationCreateInput, ctx: {
     feedbackId: string;
     id: string;
@@ -453,6 +483,13 @@ export function createCollectionStore(backend: CollectionStoreBackend & {
 }): CollectionStore & Required<Pick<SitepingStore, "addComment" | "addCommentIfAbsent" | "attachmentUrls" | "createFeedbackIfAbsent" | "deleteComment">>;
 
 export function createCollectionStore(backend: CollectionStoreBackend): CollectionStore & Required<Pick<SitepingStore, "attachmentUrls" | "createFeedbackIfAbsent">>;
+
+export function createSchemaProbe({ probe, onMissing, recheckMs, now, }: {
+    now?: (() => number) | undefined;
+    onMissing?: (() => void) | undefined;
+    probe: () => Promise<boolean>;
+    recheckMs?: number | undefined;
+}): SchemaProbe;
 
 export function flattenAnnotation(ann: AnnotationPayload): AnnotationCreateInput;
 
@@ -508,34 +545,12 @@ type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
 
 type AttachmentMimeType = (typeof ATTACHMENT_MIME_TYPES)[number];
 
-type AttachmentScope = {
-    commentId: string;
-    feedbackId: string;
-    kind: "comment";
-} | {
-    id: string;
-    kind: "feedback";
-} | {
-    kind: "all";
-} | {
-    kind: "project";
-    projectName: string;
-};
-
 type CodedError<C extends string = string> = {
     code: C;
 };
 
 interface CommentPermissions {
     canDelete: boolean;
-}
-
-interface MediaAttachment {
-    kind: AttachmentKind;
-    mimeType: AttachmentMimeType;
-    name: string;
-    size: number;
-    url: string;
 }
 
 type Prettify<T> = {

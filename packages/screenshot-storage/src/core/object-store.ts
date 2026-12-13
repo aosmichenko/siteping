@@ -63,6 +63,7 @@ export interface ScreenshotObjectStore {
 
 /** An object as `ScreenshotObjectStore.list` reports it. */
 export interface StoredObjectInfo {
+  /** The object's key, as `put` stored it. */
   key: string;
   /** When the object was stored. */
   storedAt: Date;

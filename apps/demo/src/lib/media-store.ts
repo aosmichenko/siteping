@@ -7,11 +7,32 @@ import { createMemoryObjectStore } from "@siteping/screenshot-storage/memory";
  * 10 minutes (see `memory-store.ts`). A real deployment points
  * `createMediaStorage` at an S3-compatible bucket or the filesystem.
  */
-const PUBLIC_URL = (process.env.SITEPING_PUBLIC_URL ?? "http://localhost:3000").replace(/\/+$/, "");
+/**
+ * Origin the files are served from: an attachment URL is absolute, and
+ * clients load only https ones (or http on this machine). `SITEPING_PUBLIC_URL`
+ * for a self-hosted copy of the demo; siteping.dev in production, this
+ * machine in development.
+ */
+const PUBLIC_URL = (
+  process.env.SITEPING_PUBLIC_URL ??
+  (process.env.NODE_ENV === "production" ? "https://siteping.dev" : "http://localhost:3000")
+).replace(/\/+$/, "");
 
 // Demo limits: smaller than the server defaults, the files live in memory.
 export const DEMO_MAX_IMAGE_BYTES = 8 * 1024 * 1024;
-export const DEMO_MAX_VIDEO_BYTES = 40 * 1024 * 1024;
+export const DEMO_MAX_VIDEO_BYTES = 20 * 1024 * 1024;
+
+/**
+ * One budget for the whole demo, every visitor and project name together:
+ * the files live in this process's memory until the next reset, so what
+ * bounds them is a site-wide total, not a per-project one (any visitor may
+ * make up a project name).
+ */
+export const DEMO_UPLOAD_LIMIT = {
+  maxUploads: 100,
+  maxBytes: 256 * 1024 * 1024,
+  key: () => "demo",
+};
 
 type MediaObjects = ReturnType<typeof createMemoryObjectStore>;
 

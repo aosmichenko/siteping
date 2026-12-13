@@ -954,6 +954,13 @@ describe("direct uploads — straight to the storage", () => {
     expect((await post(handler, startBody({ size: 1000 }))).status).toBe(201);
   });
 
+  it("leaves a feedback that carries a field named `upload` of its own a feedback", async () => {
+    const handler = createSitepingHandler({ store: new MemoryStore(), media: { storage: directMedia() } });
+    const response = await post(handler, { ...validPayloadNoAnnotations, clientId: nextClientId(), upload: "v2" });
+    expect(response.status).toBe(201);
+    expect(((await response.json()) as FeedbackResponse).message).toBe(validPayloadNoAnnotations.message);
+  });
+
   it("answers 501 over a storage that does not sign uploads, and without media", async () => {
     const proxied = createSitepingHandler({ store: new MemoryStore(), media: { storage: memoryMedia() } });
     expect((await post(proxied, startBody())).status).toBe(501);
@@ -1099,5 +1106,60 @@ describe("media on a serverless platform", () => {
     const attachments = await capabilitiesOf({ storage: memoryMedia(), recording: false });
     expect(attachments).not.toHaveProperty("recording");
     expect(attachments?.maxVideoBytes).toBe(100 * 1024 * 1024);
+  });
+});
+
+describe("what a store is handed", () => {
+  /** A MemoryStore that records the input of each write. */
+  function recordingStore() {
+    const store = new MemoryStore();
+    const inputs: Array<Record<string, unknown>> = [];
+    const createFeedback = store.createFeedback.bind(store);
+    store.createFeedback = (data) => {
+      inputs.push(data as unknown as Record<string, unknown>);
+      return createFeedback(data);
+    };
+    const createIfAbsent = store.createFeedbackIfAbsent.bind(store);
+    store.createFeedbackIfAbsent = (data) => {
+      inputs.push(data as unknown as Record<string, unknown>);
+      return createIfAbsent(data);
+    };
+    const addIfAbsent = store.addCommentIfAbsent.bind(store);
+    store.addCommentIfAbsent = (feedbackId, data) => {
+      inputs.push(data as unknown as Record<string, unknown>);
+      return addIfAbsent(feedbackId, data);
+    };
+    return { store, inputs };
+  }
+
+  it("no attachments key for a feedback without attachments: a 1.0 store may not know the column", async () => {
+    const { store, inputs } = recordingStore();
+    const handler = createSitepingHandler({ store, media: { storage: memoryMedia() } });
+    expect((await createFeedback(handler)).status).toBe(201);
+    expect(inputs.at(-1)).not.toHaveProperty("attachments");
+  });
+
+  it("no attachments key for a feedback that sends an empty list", async () => {
+    const { store, inputs } = recordingStore();
+    const handler = createSitepingHandler({ store });
+    expect((await createFeedback(handler, [])).status).toBe(201);
+    expect(inputs.at(-1)).not.toHaveProperty("attachments");
+  });
+
+  it("no attachments key for a reply without attachments", async () => {
+    const { store, inputs } = recordingStore();
+    const handler = createSitepingHandler({ store, media: { storage: memoryMedia() } });
+    const feedback = (await (await createFeedback(handler)).json()) as FeedbackResponse;
+    expect((await post(handler, commentBody(feedback.id))).status).toBe(201);
+    expect(inputs.at(-1)).not.toHaveProperty("attachments");
+  });
+
+  it("the attachments of a message that carries some", async () => {
+    const { store, inputs } = recordingStore();
+    const handler = createSitepingHandler({ store, media: { storage: memoryMedia() } });
+    const clientId = nextClientId();
+    const attachment = await uploaded(handler, PNG, "image/png", "a.png", clientId);
+    expect((await createFeedback(handler, [attachment], clientId)).status).toBe(201);
+    expect(inputs.at(-1)?.attachments).toEqual([attachment]);
   });
 });

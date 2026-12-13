@@ -49,7 +49,9 @@ function toCreateInput(data: FeedbackPayload): FeedbackCreateInput {
     screenshotDataUrl: data.screenshotDataUrl ?? null,
     screenshotRegion: data.screenshotRegion ?? null,
     diagnostics: data.diagnostics ?? null,
-    attachments: data.attachments ?? [],
+    // Only when there are some: a store written before attachments (1.0) may
+    // spread its input into a driver that knows no such column.
+    ...(data.attachments && data.attachments.length > 0 && { attachments: data.attachments }),
   };
 }
 

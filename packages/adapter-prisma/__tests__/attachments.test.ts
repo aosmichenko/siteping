@@ -1,5 +1,5 @@
 import { isSitepingConfigError, type MediaStorage } from "@siteping/core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createSitepingHandler, PrismaStore } from "../src/index.js";
 import { fakePrisma } from "./fake-prisma.js";
 
@@ -43,6 +43,42 @@ describe("PrismaStore — attachments capability", () => {
     expect(typeof new PrismaStore(fakePrisma(), { attachments: true }).attachmentUrls).toBe("function");
     const synced = withDataModel(fakePrisma(), { feedback: true, comment: true });
     expect(new PrismaStore(synced, { attachments: false }).attachmentUrls).toBe(undefined);
+  });
+
+  it("sets `attachments: true` aside, saying why, on a client generated without the field", () => {
+    const warn = vi.fn();
+    const store = new PrismaStore(withDataModel(fakePrisma(), { feedback: false, comment: false }), {
+      attachments: true,
+      logger: { warn },
+    });
+    expect(store.attachmentUrls).toBe(undefined);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain("npx prisma generate");
+  });
+
+  it("reads a client that rejects the field as attachments off, and keeps listing", async () => {
+    // `attachments: true` where the data model cannot be read, on a client
+    // generated without the field: Prisma's own validation error.
+    const prisma = fakePrisma();
+    const unknownField = (args: { select?: Record<string, unknown> } | undefined) => {
+      if (args?.select && "attachments" in args.select) {
+        const error = new Error("Unknown field `attachments` for select statement on model `SitepingComment`.");
+        error.name = "PrismaClientValidationError";
+        throw error;
+      }
+    };
+    for (const delegate of [prisma.sitepingFeedback, prisma.sitepingComment] as Array<{
+      findMany: (a: never) => unknown;
+    }>) {
+      const findMany = delegate.findMany.bind(delegate);
+      delegate.findMany = ((args: never) => {
+        unknownField(args);
+        return findMany(args);
+      }) as never;
+    }
+    const store = new PrismaStore(prisma, { attachments: true, logger: { warn: vi.fn() } });
+    expect(await store.canKeepAttachments?.()).toBe(false);
+    await expect(store.getFeedbacks({ projectName: "p" })).resolves.toMatchObject({ total: 0 });
   });
 
   it("refuses `media` on a client without the columns, naming the fix, and takes it with them", () => {

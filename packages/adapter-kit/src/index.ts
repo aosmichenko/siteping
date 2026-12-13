@@ -37,6 +37,8 @@ export type {
   AnnotationPayload,
   AnnotationRecord,
   AnnotationResponse,
+  // Attachments — for a store that keeps them (`attachmentUrls`)
+  AttachmentScope,
   ClosedFeedbackStatus,
   CollectionStore,
   CollectionStoreBackend,
@@ -62,10 +64,12 @@ export type {
   FeedbackType,
   FeedbackUpdateInput,
   FilterResult,
+  MediaAttachment,
   NetworkDiagnosticEntry,
   OpenFeedbackStatus,
   Pagination,
   RectData,
+  SchemaProbe,
   ScreenshotRegion,
   ScreenshotStorage,
   Serialized,
@@ -77,6 +81,9 @@ export type {
 // Text normalization — for SQL backends that refuse NUL or an unpaired surrogate
 export {
   applyFeedbackFilters,
+  // Attachments: the URLs any stored `attachments` value holds, and the
+  // cached "does the database have the columns yet" check of a SQL store
+  attachmentUrlsIn,
   buildAnnotationRecord,
   buildCommentRecord,
   buildFeedbackRecord,
@@ -85,6 +92,7 @@ export {
   CONSOLE_DIAGNOSTIC_LEVELS,
   clampPagination,
   createCollectionStore,
+  createSchemaProbe,
   DEFAULT_PAGE_LIMIT,
   FEEDBACK_STATUSES,
   FEEDBACK_TYPES,

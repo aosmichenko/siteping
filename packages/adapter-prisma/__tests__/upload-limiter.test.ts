@@ -29,6 +29,7 @@ function fakeWindows() {
       row.bytes += data.bytes.increment;
       return { count: 1 };
     }),
+    findUnique: vi.fn(async ({ where }: { where: { id: string } }) => (rows.has(where.id) ? { id: where.id } : null)),
     create: vi.fn(async ({ data }: { data: Row }) => {
       if (rows.has(data.id))
         throw Object.assign(new Error("Unique constraint failed on the fields: (`id`)"), { code: "P2002" });
@@ -67,7 +68,8 @@ describe("createPrismaUploadLimiter", () => {
       bytes: 20n,
       expiresAt: new Date("2026-12-12T15:00:00Z"),
     });
-    expect(windows.create).toHaveBeenCalledTimes(2); // the first upload, and the refused one finding the row full
+    // Only the window's first upload inserts: the refused one finds the row and stops.
+    expect(windows.create).toHaveBeenCalledTimes(1);
     expect(windows.deleteMany).toHaveBeenCalledWith({ where: { expiresAt: { lte: WINDOW_START } } });
   });
 

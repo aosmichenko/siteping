@@ -7,15 +7,21 @@ import {
   SitepingConfigError,
 } from "@siteping/core";
 
-/** The generated delegate of the `SitepingUploadWindow` model — what the limiter calls. */
+/** The generated delegate of the `SitepingUploadWindow` model — the calls the limiter makes. */
 export interface PrismaUploadWindowDelegate {
+  /** Counts an upload in a window that has room: a conditional increment. */
   updateMany(args: unknown): Promise<{ count: number }>;
+  /** Tells a full window (refused) from a missing one (to open). */
+  findUnique(args: unknown): Promise<unknown>;
+  /** Opens a window with its first upload. */
   create(args: unknown): Promise<unknown>;
+  /** Drops the rows of windows that have ended. */
   deleteMany(args: unknown): Promise<unknown>;
 }
 
 /** A Prisma client whose schema declares `SitepingUploadWindow` (`npx @siteping/cli sync`). */
 export interface SitepingPrismaUploadWindowClient {
+  /** Generated from the `SitepingUploadWindow` model; absent on a client generated before `sync` added it. */
   sitepingUploadWindow?: PrismaUploadWindowDelegate | undefined;
 }
 
@@ -27,10 +33,12 @@ export interface SitepingPrismaUploadWindowClient {
  * uploads and 2 GiB per hour).
  *
  * Fixed windows aligned on the clock, one `SitepingUploadWindow` row per
- * key and window: each upload is one conditional `UPDATE` (an `INSERT` for a
- * window's first), atomic across instances; rows of passed windows are
- * deleted as new ones open. While the table cannot be reached (not migrated
- * yet), it counts in the process and says so once.
+ * key and window. An upload with room is one conditional `UPDATE`, atomic
+ * across instances; a refused one, that `UPDATE` and a read of the row; a
+ * window's first, those and an `INSERT` (another instance opening it first
+ * is a unique violation, read as the window being there). Rows of passed
+ * windows are deleted as new ones open. While the table cannot be reached
+ * (not migrated yet), it counts in the process and says so once.
  *
  * @throws SitepingConfigError when the client has no `SitepingUploadWindow`
  * model: run `npx @siteping/cli sync`, migrate, and regenerate the client.
@@ -60,6 +68,9 @@ export function createPrismaUploadLimiter(
     const data = { uploads: { increment: 1 }, bytes: { increment: BigInt(bytes) } };
     const add = async (): Promise<boolean> => (await windows.updateMany({ where, data })).count > 0;
     if (await add()) return true;
+    // No room, or no row yet: only a missing row is worth an insert — a full
+    // window refuses without one (and without a unique violation in the logs).
+    if ((await windows.findUnique({ where: { id }, select: { id: true } })) !== null) return false;
     try {
       await windows.create({ data: { id, uploads: 1, bytes: BigInt(bytes), expiresAt } });
     } catch (error) {

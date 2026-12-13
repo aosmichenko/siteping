@@ -293,8 +293,45 @@ function detectAttachmentColumns(prisma: unknown): boolean {
   }
 }
 
-/** Most feedback ids one `in` filter carries when listing a project's thread attachments. */
+/**
+ * Whether the generated client's runtime data model can be read at all —
+ * when it can, {@link detectAttachmentColumns} is an answer, not a guess.
+ */
+function canReadDataModel(prisma: unknown): boolean {
+  try {
+    const models = (prisma as PrismaDataModelProbe | null | undefined)?._runtimeDataModel?.models;
+    return typeof models?.SitepingComment === "object" && models.SitepingComment !== null;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Whether `error` is Prisma refusing a query that names `attachments` on a
+ * client generated without the field (`PrismaClientValidationError`,
+ * "Unknown field `attachments`" in a `select`, "Unknown argument" in a
+ * `where`): the client needs `npx @siteping/cli sync`, then `prisma generate`.
+ */
+function isUnknownAttachmentsFieldError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.name === "PrismaClientValidationError" &&
+    /Unknown (field|argument) `attachments`/.test(error.message)
+  );
+}
+
+/** Most feedback ids one `in` filter carries when listing a project's thread attachments, and most rows a page of the sweep's read of every attachment holds. */
 const ATTACHMENT_LOOKUP_CHUNK = 1000;
+
+/**
+ * Logged when `attachments: true` meets a generated client that visibly has
+ * no `attachments` field: every query naming it would throw, so the option
+ * is set aside rather than break lists and deletes.
+ */
+const ATTACHMENTS_CLIENT_WARNING =
+  "[siteping] PrismaStore: `attachments: true`, but the generated Prisma client has no `attachments` field — " +
+  "attachments stay off. Run 'npx @siteping/cli sync', then 'npx prisma db push' (or your migrations) and " +
+  "'npx prisma generate'.";
 
 /** Logged once when the store finds the `attachments` columns missing — it keeps working without them. */
 const ATTACHMENTS_OFF_WARNING =
@@ -395,9 +432,16 @@ export interface PrismaStoreOptions {
   /**
    * Whether the schema has the `attachments` columns (`Json?` on
    * `SitepingFeedback` and `SitepingComment`, added by `npx @siteping/cli
-   * sync`). Detected from the generated client when omitted; set it when the
-   * detection cannot see them. Without them the store keeps no attachments,
-   * and the server's `media` option refuses to start over it.
+   * sync`). Detected from the generated client when omitted. Without them the
+   * store keeps no attachments, and the server's `media` option refuses to
+   * start over it.
+   *
+   * `false` turns attachments off on a synced schema. `true` turns them on
+   * where the detection cannot read the client's data model (it is not a
+   * public Prisma API); it cannot add a field the client was generated
+   * without: on such a client the store logs why, and keeps them off. Either
+   * way, a database still missing the columns keeps them off until it has
+   * them (checked every 30 seconds).
    */
   attachments?: boolean | undefined;
 }
@@ -556,7 +600,11 @@ export class PrismaStore implements SitepingStore {
       if (addCommentIfAbsent) this.addComment ??= async (id, data) => (await addCommentIfAbsent(id, data)).comment;
       this.deleteComment ??= (feedbackId, commentId) => this.removeComment(comments, feedbackId, commentId);
       const clientHasColumns = detectAttachmentColumns(prisma);
-      if (options.attachments ?? clientHasColumns) {
+      // `true` stands in for a detection that cannot see the data model; on a
+      // client that visibly lacks the field it would only break every query.
+      const forcedOnAClientWithout = options.attachments === true && !clientHasColumns && canReadDataModel(prisma);
+      if (forcedOnAClientWithout) warnSafely(this.logger, ATTACHMENTS_CLIENT_WARNING, {});
+      if ((options.attachments ?? clientHasColumns) && !forcedOnAClientWithout) {
         this.attachmentUrls ??= (scope) => this.listAttachmentUrls(comments, scope);
         const columns = createSchemaProbe({
           probe: () => this.probeAttachmentColumns(comments),
@@ -898,7 +946,12 @@ export class PrismaStore implements SitepingStore {
     return row ? toCommentRecord(row) : null;
   }
 
-  /** Whether both tables have their `attachments` column: `false` on Prisma's "column does not exist" (P2022). */
+  /**
+   * Whether both tables have their `attachments` column: `false` on Prisma's
+   * "column does not exist" (P2022, or a driver adapter's message), and on a
+   * client generated without the field (`attachments: true` where the data
+   * model could not be read). Any other failure (the database down) rejects.
+   */
   private async probeAttachmentColumns(comments: PrismaModelDelegate): Promise<boolean> {
     try {
       await Promise.all([
@@ -907,7 +960,7 @@ export class PrismaStore implements SitepingStore {
       ]);
       return true;
     } catch (error) {
-      if (isMissingColumnError(error)) return false;
+      if (isMissingColumnError(error) || isUnknownAttachmentsFieldError(error)) return false;
       throw error;
     }
   }
@@ -979,8 +1032,25 @@ export class PrismaStore implements SitepingStore {
         return urls;
       }
       case "all": {
-        const [own, thread] = await Promise.all([feedbacks.findMany({ select }), comments.findMany({ select })]);
-        return [...urlsOf(own), ...urlsOf(thread)];
+        // Every row of both tables, a page at a time by id: the sweep asks for
+        // this, and a table of many messages need not come back in one array.
+        const everyUrl = async (delegate: PrismaModelDelegate): Promise<string[]> => {
+          const urls: string[] = [];
+          let after: string | null = null;
+          for (;;) {
+            const page = (await delegate.findMany({
+              ...(after === null ? {} : { where: { id: { gt: after } } }),
+              select: { id: true, attachments: true },
+              orderBy: { id: "asc" },
+              take: ATTACHMENT_LOOKUP_CHUNK,
+            })) as Array<{ id: string; attachments?: unknown }>;
+            urls.push(...urlsOf(page));
+            if (page.length < ATTACHMENT_LOOKUP_CHUNK) return urls;
+            after = page[page.length - 1]?.id ?? null;
+          }
+        };
+        const [own, thread] = await Promise.all([everyUrl(feedbacks), everyUrl(comments)]);
+        return [...own, ...thread];
       }
     }
   }

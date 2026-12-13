@@ -36,7 +36,10 @@ export function createCommentOperation<Principal>({
     // Only files this handler stored: a reply cannot point viewers elsewhere.
     const attachments = await checkAttachments(media, payload.value.attachments, payload.value.clientId, store);
     if (!attachments.ok) return pipeline.error(scope, attachments.status, attachments.error);
-    const validated = { ...payload.value, attachments: attachments.value };
+    // Only when there are some: a store written before attachments (1.0) may
+    // spread its input into a driver that knows no such column.
+    const { attachments: _sent, ...reply } = payload.value;
+    const validated = attachments.value.length > 0 ? { ...reply, attachments: attachments.value } : reply;
 
     try {
       const { projectName, feedbackId, authorRole, ...comment } = beforeComment
