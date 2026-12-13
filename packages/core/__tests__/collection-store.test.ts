@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  buildCommentRecord,
   buildFeedbackRecord,
   type CommentCreateInput,
   createCollectionStore,
@@ -164,6 +165,61 @@ describe("buildFeedbackRecord", () => {
     const record = buildFeedbackRecord(input("c1"), { id: "fb-1", annotationId: () => "ann-1" });
 
     expect(record).not.toHaveProperty("comments");
+  });
+
+  // A store written before attachments returns this record from a write and
+  // reads its rows back without the key: the two must match.
+  it("builds no attachments for a feedback without any: a 1.0 store's rows have no such column", () => {
+    const record = buildFeedbackRecord(input("c2"), { id: "fb-2", annotationId: () => "ann-2" });
+    expect(record).not.toHaveProperty("attachments");
+  });
+
+  it("keeps the attachments a feedback carries", () => {
+    const attachments = [
+      {
+        url: "https://media.example.com/a.png",
+        mimeType: "image/png" as const,
+        kind: "image" as const,
+        name: "a",
+        size: 1,
+      },
+    ];
+    const record = buildFeedbackRecord({ ...input("c3"), attachments }, { id: "fb-3", annotationId: () => "ann-3" });
+    expect(record.attachments).toEqual(attachments);
+  });
+});
+
+describe("buildCommentRecord", () => {
+  it("builds no attachments for a reply without any: a 1.0 store's rows have no such column", () => {
+    const comment = buildCommentRecord(
+      { body: "b", authorName: "a", authorEmail: "", authorRole: "client", clientId: "r1" },
+      { id: "c-1", feedbackId: "fb-1" },
+    );
+    expect(comment).not.toHaveProperty("attachments");
+  });
+});
+
+describe("createCollectionStore — attachments", () => {
+  it("returns a feedback and a reply without attachments with an empty list: it keeps them", async () => {
+    let feedbacks: FeedbackRecord[] = [];
+    const store = createCollectionStore({
+      load: () => feedbacks,
+      persist: (next) => {
+        feedbacks = next;
+      },
+      generateId: () => `id-${feedbacks.length}-${Math.random()}`,
+      comments: true,
+    });
+    const created = await store.createFeedback(input("att-none"));
+    expect(created.attachments).toEqual([]);
+    const reply = await store.addComment?.(created.id, {
+      body: "b",
+      authorName: "a",
+      authorEmail: "",
+      authorRole: "client",
+      clientId: "att-none-reply",
+    });
+    expect(reply?.attachments).toEqual([]);
   });
 });
 

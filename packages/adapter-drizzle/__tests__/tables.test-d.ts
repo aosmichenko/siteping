@@ -9,7 +9,9 @@ import type { PgSitepingStoreOptions, SitepingPgTables } from "../src/pg/index.j
 // (tie-break of "newest first" — SQLite uses its implicit `rowid`), `position`
 // on annotations (submission order) and comments (posting order), and
 // `messageSearch` on feedbacks (Unicode-lowercased message searched).
-type FeedbackRow = Omit<FeedbackRecord, "annotations" | "comments">;
+type FeedbackRow = Omit<FeedbackRecord, "annotations" | "comments" | "attachments">;
+// `attachments` (optional on the records since attachments): these tables have no such column yet.
+type CommentRow = Omit<CommentRecord, "attachments">;
 
 test("PostgreSQL tables match the core records", () => {
   type FeedbackSelect = SitepingPgTables["sitepingFeedbacks"]["$inferSelect"];
@@ -20,7 +22,7 @@ test("PostgreSQL tables match the core records", () => {
   expectTypeOf<FeedbackSelect["messageSearch"]>().toEqualTypeOf<string | null>();
   expectTypeOf<Omit<AnnotationSelect, "position">>().toEqualTypeOf<AnnotationRecord>();
   expectTypeOf<AnnotationSelect["position"]>().toEqualTypeOf<number>();
-  expectTypeOf<Omit<CommentSelect, "position">>().toEqualTypeOf<CommentRecord>();
+  expectTypeOf<Omit<CommentSelect, "position">>().toEqualTypeOf<CommentRow>();
   expectTypeOf<CommentSelect["position"]>().toEqualTypeOf<number>();
 });
 
@@ -32,7 +34,7 @@ test("SQLite / libSQL tables match the core records", () => {
   expectTypeOf<FeedbackSelect["messageSearch"]>().toEqualTypeOf<string | null>();
   expectTypeOf<Omit<AnnotationSelect, "position">>().toEqualTypeOf<AnnotationRecord>();
   expectTypeOf<AnnotationSelect["position"]>().toEqualTypeOf<number>();
-  expectTypeOf<Omit<CommentSelect, "position">>().toEqualTypeOf<CommentRecord>();
+  expectTypeOf<Omit<CommentSelect, "position">>().toEqualTypeOf<CommentRow>();
   expectTypeOf<CommentSelect["position"]>().toEqualTypeOf<number>();
 });
 

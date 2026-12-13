@@ -70,7 +70,14 @@ export function buildAnnotationRecord(
   };
 }
 
-/** Build a persisted `CommentRecord` from its create input — stamps identity, thread and timestamp. */
+/**
+ * Build a persisted `CommentRecord` from its create input — stamps identity,
+ * thread and timestamp. `attachments` only when the input carries it (the
+ * handler sends it only for a reply with files): a store written before
+ * attachments returns this record from a write and reads its rows back
+ * without the key, and the two must match. A store that keeps attachments
+ * returns `[]` for none itself, as `createCollectionStore` does.
+ */
 export function buildCommentRecord(
   input: CommentCreateInput,
   ctx: { id: string; feedbackId: string; now?: Date },
@@ -84,7 +91,7 @@ export function buildCommentRecord(
     authorRole: input.authorRole,
     clientId: input.clientId,
     createdAt: ctx.now ?? new Date(),
-    attachments: input.attachments ?? [],
+    ...(input.attachments !== undefined && { attachments: input.attachments }),
   };
 }
 
@@ -96,6 +103,8 @@ export function buildCommentRecord(
  * with a `ScreenshotStorage` upload first and override `screenshotUrl`.
  * It leaves `comments` out, so the record minus its `annotations` stays an
  * insertable feedback row; a store with threads returns `comments: []` itself.
+ * Likewise `attachments`, set only when the input carries it — see
+ * {@link buildCommentRecord}.
  */
 export function buildFeedbackRecord(
   input: FeedbackCreateInput,
@@ -124,7 +133,7 @@ export function buildFeedbackRecord(
     screenshotUrl: input.screenshotDataUrl ?? null,
     screenshotRegion: input.screenshotRegion ?? null,
     diagnostics: input.diagnostics ?? null,
-    attachments: input.attachments ?? [],
+    ...(input.attachments !== undefined && { attachments: input.attachments }),
   };
 }
 
@@ -290,10 +299,14 @@ export function createCollectionStore(
       const existing = feedbacks.find((f) => f.clientId === data.clientId);
       if (existing) return { feedback: existing, created: false };
 
-      const record: FeedbackRecord = buildFeedbackRecord(data, {
-        id: backend.generateId(),
-        annotationId: () => backend.generateId(),
-      });
+      const record: FeedbackRecord = {
+        ...buildFeedbackRecord(data, {
+          id: backend.generateId(),
+          annotationId: () => backend.generateId(),
+        }),
+        // The engine keeps attachments (`attachmentUrls`): none reads as [].
+        attachments: data.attachments ?? [],
+      };
       if (backend.comments) record.comments = [];
 
       const next = [record, ...feedbacks];
@@ -397,7 +410,10 @@ export function createCollectionStore(
         throw new StoreLimitError(`A thread holds at most ${MAX_COMMENTS_PER_FEEDBACK} client comments`);
       }
 
-      const comment = buildCommentRecord(data, { id: backend.generateId(), feedbackId });
+      const comment = {
+        ...buildCommentRecord(data, { id: backend.generateId(), feedbackId }),
+        attachments: data.attachments ?? [],
+      };
       const updated: FeedbackRecord = { ...current, comments: [...thread, comment] };
       await backend.persist(feedbacks.map((f) => (f === current ? updated : f)));
       return { comment, created: true };
