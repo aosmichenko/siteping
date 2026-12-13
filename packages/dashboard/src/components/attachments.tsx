@@ -11,12 +11,19 @@ import { tWithParams } from "../i18n/index.js";
 import type { InboxUploadOptions } from "../types.js";
 import { useInboxUi } from "./context.js";
 
+/** Whether a stored entry is an attachment the inbox can show: an object with a safe URL and a name. */
+function isShowable(value: unknown): value is MediaAttachment {
+  if (value === null || typeof value !== "object") return false;
+  const { url, name } = value as Partial<Record<keyof MediaAttachment, unknown>>;
+  return typeof url === "string" && typeof name === "string" && isSafeAttachmentUrl(url);
+}
+
 /**
  * A video player, or — when the browser cannot play the file (a codec it
  * lacks, such as an iPhone's HEVC in Firefox, or a file gone) — why, and the
  * file to download instead of a black box with dead controls.
  */
-function AttachmentVideo({ attachment }: { attachment: MediaAttachment }): ReactElement {
+function AttachmentVideo({ attachment, label }: { attachment: MediaAttachment; label: string }): ReactElement {
   const { t } = useInboxUi();
   const [unplayable, setUnplayable] = useState(false);
   if (unplayable) {
@@ -29,7 +36,7 @@ function AttachmentVideo({ attachment }: { attachment: MediaAttachment }): React
           download={attachment.name}
           target="_blank"
           rel="noopener noreferrer"
-          aria-label={tWithParams(t, "attachments.download", { name: attachment.name })}
+          aria-label={tWithParams(t, "attachments.download", { name: label })}
         >
           {t("attachments.downloadShort")}
         </a>
@@ -44,7 +51,7 @@ function AttachmentVideo({ attachment }: { attachment: MediaAttachment }): React
       controls
       preload="metadata"
       playsInline
-      aria-label={attachment.name}
+      aria-label={label}
       onError={() => setUnplayable(true)}
     />
   );
@@ -63,11 +70,16 @@ export function AttachmentGallery({
 }): ReactElement | null {
   const { t } = useInboxUi();
   const [zoomed, setZoomed] = useState<string | null>(null);
-  const shown = (attachments ?? []).filter((attachment) => isSafeAttachmentUrl(attachment.url));
+  // A store can hold anything: only well-formed entries with a safe URL show —
+  // a malformed one is left out, not thrown on.
+  const shown = (Array.isArray(attachments) ? attachments : []).filter(isShowable);
   if (shown.length === 0) return null;
+  // Two files of one name get two names: a pasted screenshot is always `image.png`.
+  const labelOf = (name: string, index: number) =>
+    shown.length > 1 ? tWithParams(t, "attachments.numbered", { name, index: index + 1, count: shown.length }) : name;
   return (
     <ul className="spd-attachments" aria-label={t("attachments.label")}>
-      {shown.map((attachment) => (
+      {shown.map((attachment, index) => (
         <li
           key={attachment.url}
           className="spd-attachment"
@@ -75,13 +87,13 @@ export function AttachmentGallery({
           data-expanded={zoomed === attachment.url ? "" : undefined}
         >
           {attachment.kind === "video" ? (
-            <AttachmentVideo attachment={attachment} />
+            <AttachmentVideo attachment={attachment} label={labelOf(attachment.name, index)} />
           ) : (
             <button
               type="button"
               className="spd-attachment-link"
               aria-expanded={zoomed === attachment.url}
-              aria-label={tWithParams(t, "attachments.enlarge", { name: attachment.name })}
+              aria-label={tWithParams(t, "attachments.enlarge", { name: labelOf(attachment.name, index) })}
               onClick={() => setZoomed(zoomed === attachment.url ? null : attachment.url)}
               onKeyDown={(event) => {
                 // Esc shrinks the image without bubbling up to close the drawer.
@@ -107,7 +119,7 @@ export function AttachmentGallery({
             target="_blank"
             rel="noopener noreferrer"
             title={attachment.name}
-            aria-label={tWithParams(t, "attachments.open", { name: attachment.name })}
+            aria-label={tWithParams(t, "attachments.open", { name: labelOf(attachment.name, index) })}
           >
             {attachment.name}
           </a>
@@ -397,7 +409,15 @@ export function AttachmentTiles({
     <div className="spd-attach-tray">
       {picker.files.length > 0 ? (
         <ul className="spd-attach-tiles" aria-label={t("attachments.label")}>
-          {picker.files.map((picked) => {
+          {picker.files.map((picked, index) => {
+            const name =
+              picker.files.length > 1
+                ? tWithParams(t, "attachments.numbered", {
+                    name: picked.file.name,
+                    index: index + 1,
+                    count: picker.files.length,
+                  })
+                : picked.file.name;
             const status =
               picked.state === "uploading"
                 ? t("attachments.uploading")
@@ -405,12 +425,7 @@ export function AttachmentTiles({
                   ? t("attachments.failed")
                   : formatByteSize(picked.file.size, locale);
             return (
-              <li
-                key={picked.key}
-                className="spd-attach-tile"
-                data-state={picked.state}
-                title={`${picked.file.name} — ${status}`}
-              >
+              <li key={picked.key} className="spd-attach-tile" data-state={picked.state} title={`${name} — ${status}`}>
                 {picked.previewUrl ? (
                   attachmentKindOf(picked.mimeType) === "video" ? (
                     <video src={picked.previewUrl} muted preload="metadata" playsInline tabIndex={-1} />
@@ -422,7 +437,7 @@ export function AttachmentTiles({
                   <button
                     type="button"
                     className="spd-attach-retry"
-                    aria-label={`${picked.file.name} — ${status}`}
+                    aria-label={`${name} — ${status}`}
                     onClick={() => !disabled && picker.retry(picked.key)}
                   >
                     !
@@ -437,7 +452,7 @@ export function AttachmentTiles({
                   <button
                     type="button"
                     className="spd-attach-remove"
-                    aria-label={tWithParams(t, "attachments.remove", { name: picked.file.name })}
+                    aria-label={tWithParams(t, "attachments.remove", { name })}
                     onClick={() => picker.remove(picked.key)}
                   >
                     ×

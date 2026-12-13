@@ -160,7 +160,7 @@ export function buildThread(
   setText(send, t("popup.submit"));
   // The reply's files: one tray per feedback, moved into each render.
   if (attachments && colors && !draft.tray) {
-    draft.tray = createAttachmentTray({
+    const created = createAttachmentTray({
       source: attachments,
       t,
       colors,
@@ -170,6 +170,13 @@ export function buildThread(
         return draft.filesClientId;
       },
     });
+    // Send waits for a file still uploading or a recording still running:
+    // it says so, as it does while the reply is sent. Once per tray (it
+    // outlives each render), on whichever view is drawn.
+    created.onChange(() => {
+      draft.view?.send.setAttribute("aria-disabled", String(draft.sending === true || created.busy()));
+    });
+    draft.tray = created;
   }
   const tray = attachments && colors ? draft.tray : undefined;
   const trayHost = el("div", { class: "sp-thread-tray" });
@@ -188,6 +195,7 @@ export function buildThread(
   const rendered = { add, input, send, error };
   draft.view = rendered;
   showSending(rendered, draft.sending === true);
+  if (tray?.busy()) send.setAttribute("aria-disabled", "true");
 
   const submit = async (): Promise<void> => {
     draft.text = input.value;

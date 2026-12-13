@@ -168,10 +168,10 @@ export const de: Translations = {
 
   // Attachments
   "attachments.label": "Anhänge",
-  "attachments.add": "Anhängen",
+  "attachments.numbered": "{name} ({index} von {count})",
   "attachments.addAria": "Bilder oder Videos anhängen",
   "attachments.remove": "{name} entfernen",
-  "attachments.uploading": "Wird hochgeladen…",
+  "attachments.uploading": "Wird hochgeladen...",
   "attachments.failed": "Upload fehlgeschlagen, zum Wiederholen klicken",
   "attachments.uploadFailed": "{name} konnte nicht hochgeladen werden. Zum Wiederholen anklicken.",
   "attachments.unsupported": "{name}: Dieser Dateityp kann nicht angehängt werden.",
@@ -184,10 +184,8 @@ export const de: Translations = {
   "attachments.unplayable": "Dieses Video kann hier nicht abgespielt werden.",
   "attachments.download": "{name} herunterladen",
   "attachments.downloadShort": "Herunterladen",
-  "attachments.record": "Aufnehmen",
   "attachments.recordAria": "Bildschirm als Video aufnehmen",
   "attachments.recordStop": "Aufnahme beenden",
-  "attachments.recordStopShort": "Beenden",
   "attachments.recording": "Der Bildschirm wird aufgenommen. Erneut drücken zum Beenden.",
   "attachments.recordFailed": "Der Bildschirm konnte nicht aufgenommen werden.",
   "attachments.recordLimit": "Die Aufnahme hat ihr Limit erreicht und wurde beendet.",

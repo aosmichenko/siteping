@@ -175,8 +175,8 @@ export interface Translations {
   // Attachments — images and videos on a feedback or a reply
   /** Accessible name of a message's attachments, and of the composer's tray. */
   "attachments.label": string;
-  /** The composers' Attach button. */
-  "attachments.add": string;
+  /** A file named with its place among a message's files, so two files of one name get two names (a pasted screenshot is always image.png). */
+  "attachments.numbered": string;
   /** Accessible name and tooltip of the Attach button. */
   "attachments.addAria": string;
   /** Remove one picked file — `{name}` is its file name. */
@@ -205,12 +205,8 @@ export interface Translations {
   "attachments.unplayable": string;
   "attachments.download": string;
   "attachments.downloadShort": string;
-  /** The Record button: the screen, recorded as a video attachment. */
-  "attachments.record": string;
   "attachments.recordAria": string;
   "attachments.recordStop": string;
-  /** Visible on the Record button while recording, beside the timer: a word of attachments.recordStop (WCAG 2.5.3, label in name). */
-  "attachments.recordStopShort": string;
   "attachments.recording": string;
   "attachments.recordFailed": string;
   "attachments.recordLimit": string;

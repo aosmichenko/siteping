@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 
-import { type CommentResponse, type FeedbackResponse, StoreLimitError } from "@siteping/core";
+import { type CommentResponse, type FeedbackResponse, type MediaAttachment, StoreLimitError } from "@siteping/core";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createT } from "../../src/i18n/index.js";
 import { buildThread, type ThreadOptions } from "../../src/panel-thread.js";
+import { buildThemeColors } from "../../src/styles/theme.js";
 import { mockMediaQueries } from "../helpers.js";
 
 const t = createT("en");
@@ -288,5 +289,44 @@ describe("buildThread", () => {
     expect(input()!.value).toBe("Not yet");
     expect(replies()).toHaveLength(0);
     expect(send()!.disabled).toBe(false);
+  });
+});
+
+describe("buildThread — attachments", () => {
+  const colors = buildThemeColors("#0066ff", "light");
+  const capabilities = {
+    mimeTypes: ["image/gif" as const],
+    maxImageBytes: 1024,
+    maxVideoBytes: 1024,
+    maxPerMessage: 3,
+  };
+  const attachButton = (root: HTMLElement | null) =>
+    root?.querySelector('button[aria-label="Attach images or videos"]');
+
+  afterEach(() => {
+    document.body.innerHTML = "";
+  });
+
+  it("offers no Attach button without the capability", () => {
+    const { root } = mount(makeFeedback([]), { colors });
+    expect(attachButton(root)).toBeNull();
+  });
+
+  it("offers Attach when the server takes files", () => {
+    const { root } = mount(makeFeedback([]), { colors, attachments: { capabilities, upload: vi.fn() } });
+    expect(attachButton(root)).not.toBeNull();
+  });
+
+  it("marks Send unavailable while a file uploads, and available once it is in", async () => {
+    let finish: (attachment: MediaAttachment) => void = () => undefined;
+    const upload = vi.fn(() => new Promise<MediaAttachment>((resolve) => (finish = resolve)));
+    const draft: ThreadOptions["draft"] = { text: "" };
+    const { root } = mount(makeFeedback([]), { colors, draft, attachments: { capabilities, upload } });
+    const send = root?.querySelector<HTMLButtonElement>(".sp-btn-primary");
+    draft.tray?.addFiles([new File([new Uint8Array(4).fill(0x47)], "a.gif", { type: "image/gif" })]);
+    expect(send?.getAttribute("aria-disabled")).toBe("true");
+    await vi.waitFor(() => expect(upload).toHaveBeenCalled());
+    finish({ url: "https://media.example.com/a.gif", mimeType: "image/gif", kind: "image", name: "a.gif", size: 4 });
+    await vi.waitFor(() => expect(send?.getAttribute("aria-disabled")).toBe("false"));
   });
 });

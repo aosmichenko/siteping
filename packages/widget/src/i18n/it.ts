@@ -169,10 +169,10 @@ export const it: Translations = {
 
   // Attachments
   "attachments.label": "Allegati",
-  "attachments.add": "Allega",
+  "attachments.numbered": "{name} ({index} di {count})",
   "attachments.addAria": "Allega immagini o video",
   "attachments.remove": "Rimuovi {name}",
-  "attachments.uploading": "Caricamento…",
+  "attachments.uploading": "Caricamento...",
   "attachments.failed": "Caricamento non riuscito, fai clic per riprovare",
   "attachments.uploadFailed": "Impossibile caricare {name}. Fai clic per riprovare.",
   "attachments.unsupported": "{name}: questo tipo di file non può essere allegato.",
@@ -185,10 +185,8 @@ export const it: Translations = {
   "attachments.unplayable": "Questo video non può essere riprodotto qui.",
   "attachments.download": "Scarica {name}",
   "attachments.downloadShort": "Scarica",
-  "attachments.record": "Registra",
   "attachments.recordAria": "Registra lo schermo in un video",
   "attachments.recordStop": "Interrompi la registrazione",
-  "attachments.recordStopShort": "Interrompi",
   "attachments.recording": "Registrazione dello schermo. Premi di nuovo il pulsante per interrompere.",
   "attachments.recordFailed": "Non è stato possibile registrare lo schermo.",
   "attachments.recordLimit": "La registrazione ha raggiunto il limite e si è interrotta.",

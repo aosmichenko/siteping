@@ -78,6 +78,7 @@ export const ko: Translations = {
   "comments.failed": "문제가 발생했습니다. 다시 시도하세요.",
   // Attachments
   "attachments.label": "첨부 파일",
+  "attachments.numbered": "{name} ({count}개 중 {index}번째)",
   "attachments.add": "첨부",
   "attachments.addAria": "이미지 또는 동영상 첨부",
   "attachments.remove": "{name} 제거",

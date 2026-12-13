@@ -389,6 +389,7 @@ export interface Translations {
     "type.change": string;
     "type.other": string;
     "type.question": string;
+    "attachments.numbered": string;
     "comments.team": string;
     "attachments.unplayable": string;
     "inbox.resultsCount": string;

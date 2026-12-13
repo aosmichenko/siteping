@@ -167,10 +167,10 @@ export const fr: Translations = {
 
   // Attachments
   "attachments.label": "Pièces jointes",
-  "attachments.add": "Joindre",
+  "attachments.numbered": "{name} ({index} sur {count})",
   "attachments.addAria": "Joindre des images ou des vidéos",
   "attachments.remove": "Retirer {name}",
-  "attachments.uploading": "Envoi…",
+  "attachments.uploading": "Envoi...",
   "attachments.failed": "Échec de l'envoi, cliquez pour réessayer",
   "attachments.uploadFailed": "{name} n'a pas pu être envoyé. Cliquez dessus pour réessayer.",
   "attachments.unsupported": "{name} : ce type de fichier ne peut pas être joint.",
@@ -183,10 +183,8 @@ export const fr: Translations = {
   "attachments.unplayable": "Cette vidéo ne peut pas être lue ici.",
   "attachments.download": "Télécharger {name}",
   "attachments.downloadShort": "Télécharger",
-  "attachments.record": "Enregistrer",
   "attachments.recordAria": "Enregistrer l'écran en vidéo",
   "attachments.recordStop": "Arrêter l'enregistrement",
-  "attachments.recordStopShort": "Arrêter",
   "attachments.recording": "Enregistrement de l'écran. Appuyez de nouveau sur le bouton pour arrêter.",
   "attachments.recordFailed": "L'écran n'a pas pu être enregistré.",
   "attachments.recordLimit": "L'enregistrement a atteint sa limite et s'est arrêté.",

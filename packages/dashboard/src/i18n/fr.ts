@@ -78,6 +78,7 @@ export const fr: Translations = {
   "comments.failed": "Une erreur est survenue. Réessayez.",
   // Attachments
   "attachments.label": "Pièces jointes",
+  "attachments.numbered": "{name} ({index} sur {count})",
   "attachments.add": "Joindre",
   "attachments.addAria": "Joindre des images ou des vidéos",
   "attachments.remove": "Retirer {name}",

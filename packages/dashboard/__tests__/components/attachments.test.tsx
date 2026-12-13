@@ -39,4 +39,20 @@ describe("AttachmentGallery", () => {
     // The caption that opens the original stays.
     expect(screen.getByRole("link", { name: "Open IMG_0042.MOV" }).getAttribute("href")).toBe(video.url);
   });
+
+  it("numbers the names of several files, so two of one name differ (pasted screenshots)", () => {
+    const image: MediaAttachment = { ...video, mimeType: "image/png", kind: "image", name: "image.png" };
+    renderWithUi(<AttachmentGallery attachments={[image, { ...image, url: `${image.url}?2` }]} />);
+    expect(screen.getByRole("button", { name: "Enlarge image.png (1 of 2)" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Enlarge image.png (2 of 2)" })).toBeTruthy();
+  });
+
+  it("leaves out a stored value that is not an attachment, rather than fail the drawer", () => {
+    const stored = [null, "x", { url: 42 }, video] as unknown as MediaAttachment[];
+    const { container } = renderWithUi(<AttachmentGallery attachments={stored} />);
+    expect(container.querySelectorAll(".spd-attachment")).toHaveLength(1);
+    cleanup();
+    const none = renderWithUi(<AttachmentGallery attachments={"x" as unknown as MediaAttachment[]} />);
+    expect(none.container.firstChild).toBeNull();
+  });
 });

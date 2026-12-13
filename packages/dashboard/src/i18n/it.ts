@@ -75,6 +75,7 @@ export const it: Translations = {
   "comments.failed": "Si è verificato un errore. Riprova.",
   // Attachments
   "attachments.label": "Allegati",
+  "attachments.numbered": "{name} ({index} di {count})",
   "attachments.add": "Allega",
   "attachments.addAria": "Allega immagini o video",
   "attachments.remove": "Rimuovi {name}",

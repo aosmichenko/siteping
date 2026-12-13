@@ -41,7 +41,9 @@ describe("attachment tray — Record", () => {
   it("offers Record when the server takes recordings and the browser can make them", () => {
     const tray = trayWith(capabilities());
     expect(tray.recordButton?.getAttribute("aria-label")).toBe("Record the screen as a video");
-    expect(tray.recordButton?.textContent).toBe("Record");
+    expect(tray.recordButton?.title).toBe("Record the screen as a video");
+    // An icon: no visible word for the name to hold (WCAG 2.5.3).
+    expect(tray.recordButton?.textContent).toBe("");
     expect(tray.recordButton?.getAttribute("aria-pressed")).toBe("false");
   });
 

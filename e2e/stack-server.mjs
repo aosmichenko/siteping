@@ -116,7 +116,7 @@ const inboxBundle = (
             endpoint: params.get("endpoint") ?? "/api/siteping",
             projects: [params.get("project") ?? "e2e-stack"],
             apiKey: params.get("apiKey") ?? undefined,
-            locale: "en",
+            locale: params.get("locale") ?? "en",
             theme: params.get("theme") === "dark" ? "dark" : "light",
             // Replies need someone to post them as.
             ...(params.get("author") ? { author: { name: params.get("author") } } : {}),
@@ -145,6 +145,8 @@ function widgetPage(params) {
     identity: { name: "E2E Tester", email: "e2e@example.com" },
     // Accessibility checks run in both themes (a11y.spec.ts).
     ...(params.get("theme") === "dark" ? { theme: "dark" } : {}),
+    // Layouts are checked in every locale (attachments.spec.ts).
+    ...(params.get("locale") ? { locale: params.get("locale") } : {}),
     ...(diag ? { captureDiagnostics: { maxConsoleEntries: diag, maxNetworkEntries: diag } } : {}),
   };
   return `<!DOCTYPE html>

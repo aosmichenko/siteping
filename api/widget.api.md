@@ -368,6 +368,7 @@ export interface Translations {
     "bulk.selectFeedback": string;
     "feedback.queued": string;
     "panel.notOnPage": string;
+    "attachments.numbered": string;
     "attachments.unsupported": string;
     "attachments.tooLarge": string;
     "attachments.uploading": string;
@@ -386,9 +387,6 @@ export interface Translations {
     "attachments.tooMany": string;
     "attachments.unplayable": string;
     "attachments.remove": string;
-    "attachments.record": string;
-    "attachments.add": string;
-    "attachments.recordStopShort": string;
 }
 
 export function initSiteping(config: SitepingConfig): SitepingInstance;

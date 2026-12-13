@@ -377,7 +377,6 @@ test.describe("Attachments", () => {
     expect(await formViolations()).toEqual([]);
     // Send waits while the recording runs.
     await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
-    await expect(stop).toHaveText("Stop");
     // The running time, beside the button.
     await expect(page.locator('button[aria-label="Stop recording"] + span')).toHaveText("0:02", { timeout: 10_000 });
     const uploaded = page.waitForResponse(
@@ -415,6 +414,96 @@ test.describe("Attachments", () => {
           ?.shadowRoot?.querySelector<HTMLVideoElement>(".sp-detail .sp-attachment-video")?.duration,
     );
     expect(Number.isFinite(duration)).toBe(true);
+  });
+
+  test("the composers' buttons stay on one line in every locale, the recording timer included", async ({
+    page,
+    request,
+    browserName,
+  }, testInfo) => {
+    // Layout, measured once: Chromium at the panel's width, as reviewers measure it.
+    test.skip(browserName !== "chromium", "measured in Chromium");
+    // What the browser would share: a canvas, so Record can start (see the recording test).
+    await page.addInitScript(() => {
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        const canvas = document.createElement("canvas");
+        canvas.getContext("2d")?.fillRect(0, 0, 10, 10);
+        return canvas.captureStream(5);
+      };
+    });
+    /** The row's height, and how far a child sticks out of it. */
+    const rowOf = (selector: string, inShadow: boolean) =>
+      page.evaluate(
+        ({ sel, shadow }) => {
+          const root = shadow ? document.querySelector("siteping-widget")?.shadowRoot : document;
+          const row = root?.querySelector(sel);
+          if (!row) return null;
+          const box = row.getBoundingClientRect();
+          let overflow = 0;
+          for (const child of row.querySelectorAll("*")) {
+            const r = child.getBoundingClientRect();
+            if (r.width > 0) overflow = Math.max(overflow, r.right - box.right, box.left - r.left);
+          }
+          return { height: Math.round(box.height), overflow: Math.round(overflow) };
+        },
+        { sel: selector, shadow: inShadow },
+      );
+    const oneLine = { height: expect.any(Number), overflow: 0 };
+    for (const locale of ["en", "fr", "de", "es", "it", "pt", "ru", "ja", "ko"]) {
+      const project = `${projectFor(testInfo)}-${locale}`;
+      const seeded = await request.post(API, {
+        data: {
+          projectName: project,
+          type: "question",
+          message: "Which size?",
+          url: "/",
+          viewport: "1280x720",
+          userAgent: "e2e",
+          authorName: "Seeder",
+          authorEmail: "seed@example.com",
+          annotations: [],
+          clientId: `seed-${Math.random().toString(36).slice(2)}`,
+        },
+      });
+      expect(seeded.status()).toBe(201);
+      await page.goto(`${ORIGIN}/?${new URLSearchParams({ project, locale })}`);
+      await page.waitForFunction(
+        () => !!document.querySelector("siteping-widget")?.shadowRoot?.querySelector(".sp-fab"),
+      );
+      await clickInShadow(page, ".sp-fab");
+      await clickInShadow(page, '[data-item-id="chat"]');
+      await clickInShadow(page, ".sp-card");
+      await page.waitForFunction(
+        () =>
+          !!document
+            .querySelector("siteping-widget")
+            ?.shadowRoot?.querySelector(".sp-thread-foot button[aria-pressed]"),
+      );
+      const reply = await rowOf(".sp-thread-foot", true);
+      expect(reply, `${locale}: reply footer`).toEqual(oneLine);
+      expect(reply?.height, `${locale}: reply footer`).toBeLessThanOrEqual(36);
+      // Recording: the running time joins the row.
+      await clickInShadow(page, ".sp-thread-foot button[aria-pressed='false']");
+      await page.waitForFunction(
+        () =>
+          !!document
+            .querySelector("siteping-widget")
+            ?.shadowRoot?.querySelector(".sp-thread-foot button[aria-pressed='true'] + span"),
+      );
+      const recording = await rowOf(".sp-thread-foot", true);
+      expect(recording, `${locale}: reply footer while recording`).toEqual(oneLine);
+      expect(recording?.height, `${locale}: reply footer while recording`).toBeLessThanOrEqual(36);
+
+      await page.goto(`${ORIGIN}/inbox?${new URLSearchParams({ project, locale, author: "Studio" })}`);
+      await page.locator(".spd-list").waitFor();
+      await page.locator(".spd-list").focus();
+      await page.keyboard.press("j");
+      await page.keyboard.press("Enter");
+      await page.locator(".spd-thread-actions").waitFor();
+      const inbox = await rowOf(".spd-thread-actions", false);
+      expect(inbox, `${locale}: inbox reply actions`).toEqual(oneLine);
+      expect(inbox?.height, `${locale}: inbox reply actions`).toBeLessThanOrEqual(36);
+    }
   });
 
   test("a phone video's location never leaves the browser", async ({ page, request }, testInfo) => {

@@ -168,10 +168,10 @@ export const es: Translations = {
 
   // Attachments
   "attachments.label": "Adjuntos",
-  "attachments.add": "Adjuntar",
+  "attachments.numbered": "{name} ({index} de {count})",
   "attachments.addAria": "Adjuntar imágenes o vídeos",
   "attachments.remove": "Quitar {name}",
-  "attachments.uploading": "Subiendo…",
+  "attachments.uploading": "Subiendo...",
   "attachments.failed": "Error al subir, haz clic para reintentar",
   "attachments.uploadFailed": "No se pudo subir {name}. Haz clic en él para reintentar.",
   "attachments.unsupported": "{name}: este tipo de archivo no se puede adjuntar.",
@@ -184,10 +184,8 @@ export const es: Translations = {
   "attachments.unplayable": "Este vídeo no se puede reproducir aquí.",
   "attachments.download": "Descargar {name}",
   "attachments.downloadShort": "Descargar",
-  "attachments.record": "Grabar",
   "attachments.recordAria": "Grabar la pantalla en vídeo",
   "attachments.recordStop": "Detener la grabación",
-  "attachments.recordStopShort": "Detener",
   "attachments.recording": "Grabando la pantalla. Vuelve a pulsar el botón para detener.",
   "attachments.recordFailed": "No se pudo grabar la pantalla.",
   "attachments.recordLimit": "La grabación llegó a su límite y se detuvo.",

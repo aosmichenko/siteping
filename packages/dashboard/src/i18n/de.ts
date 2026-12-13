@@ -74,6 +74,7 @@ export const de: Translations = {
   "comments.failed": "Etwas ist schiefgelaufen. Bitte erneut versuchen.",
   // Attachments
   "attachments.label": "Anhänge",
+  "attachments.numbered": "{name} ({index} von {count})",
   "attachments.add": "Anhängen",
   "attachments.addAria": "Bilder oder Videos anhängen",
   "attachments.remove": "{name} entfernen",

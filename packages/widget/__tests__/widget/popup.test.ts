@@ -60,6 +60,46 @@ describe("Popup", () => {
   });
 
   // -------------------------------------------------------------------------
+  // Attachments: offered only when the server takes them
+  // -------------------------------------------------------------------------
+
+  describe("attachments", () => {
+    // This file's `t` is French: once every locale is loaded (the root run), so is the label.
+    const attachButton = () => document.querySelector(`button[aria-label="${t("attachments.addAria")}"]`);
+    const source = {
+      capabilities: { mimeTypes: ["image/png" as const], maxImageBytes: 1024, maxVideoBytes: 1024, maxPerMessage: 3 },
+      upload: vi.fn(),
+    };
+
+    it("offers no Attach button before the server advertises attachments", async () => {
+      popup.show(makeBounds());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(attachButton()).toBeNull();
+    });
+
+    it("offers no Attach button for a server that takes none", async () => {
+      popup.setAttachmentSource(null);
+      popup.show(makeBounds());
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(attachButton()).toBeNull();
+    });
+
+    it("offers Attach once the server advertises attachments", async () => {
+      popup.setAttachmentSource(source);
+      popup.show(makeBounds());
+      await vi.waitFor(() => expect(attachButton()).not.toBeNull());
+    });
+
+    it("withdraws Attach when the server stops taking files", async () => {
+      popup.setAttachmentSource(source);
+      popup.show(makeBounds());
+      await vi.waitFor(() => expect(attachButton()).not.toBeNull());
+      popup.setAttachmentSource(null);
+      expect(attachButton()).toBeNull();
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // Construction
   // -------------------------------------------------------------------------
 

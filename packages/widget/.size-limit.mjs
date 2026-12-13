@@ -27,8 +27,9 @@ export default [
   {
     name: "Panel, on first open (lazy)",
     path: lazyLoad(dir, "dist/index.js", /^panel-/),
-    // 20.9 → 26.1 kB: the reply box's attachment tray, the gallery and its CSS, the image re-encoder.
-    limit: "27.5 KB",
+    // 20.9 → 26.1 kB: the reply box's attachment tray, the gallery and its CSS, the image re-encoder;
+    // → 27.5 kB with the Record button, a keyboard-reachable retry and numbered names.
+    limit: "29 KB",
     gzip: true,
   },
   {

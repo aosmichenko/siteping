@@ -79,6 +79,8 @@ export interface Translations {
   "comments.failed": string;
   // Attachments — images and videos on a feedback or a reply
   "attachments.label": string;
+  /** A file named with its place among a message's files, so two files of one name get two names (a pasted screenshot is always image.png). */
+  "attachments.numbered": string;
   "attachments.add": string;
   "attachments.addAria": string;
   "attachments.remove": string;

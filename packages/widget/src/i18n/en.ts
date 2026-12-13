@@ -167,10 +167,10 @@ export const en: Translations = {
 
   // Attachments
   "attachments.label": "Attachments",
-  "attachments.add": "Attach",
+  "attachments.numbered": "{name} ({index} of {count})",
   "attachments.addAria": "Attach images or videos",
   "attachments.remove": "Remove {name}",
-  "attachments.uploading": "Uploading…",
+  "attachments.uploading": "Uploading...",
   "attachments.failed": "Upload failed, click to retry",
   "attachments.uploadFailed": "{name} could not be uploaded. Click it to retry.",
   "attachments.unsupported": "{name}: this file type can't be attached.",
@@ -183,10 +183,8 @@ export const en: Translations = {
   "attachments.unplayable": "This video can't be played here.",
   "attachments.download": "Download {name}",
   "attachments.downloadShort": "Download",
-  "attachments.record": "Record",
   "attachments.recordAria": "Record the screen as a video",
   "attachments.recordStop": "Stop recording",
-  "attachments.recordStopShort": "Stop",
   "attachments.recording": "Recording the screen. Press the button again to stop.",
   "attachments.recordFailed": "The screen could not be recorded.",
   "attachments.recordLimit": "The recording reached its limit and stopped.",

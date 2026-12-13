@@ -40,6 +40,20 @@ describe("buildAttachmentGallery", () => {
     expect(gallery?.querySelector(".sp-attachment-name")?.getAttribute("href")).toBe(video.url);
   });
 
+  it("numbers the names of several files, so two of one name differ (pasted screenshots)", () => {
+    const image: MediaAttachment = { ...video, mimeType: "image/png", kind: "image", name: "image.png" };
+    const gallery = buildAttachmentGallery([image, { ...image, url: `${image.url}?2` }], t);
+    expect([...(gallery?.querySelectorAll("button") ?? [])].map((button) => button.getAttribute("aria-label"))).toEqual(
+      ["Enlarge image.png (1 of 2)", "Enlarge image.png (2 of 2)"],
+    );
+  });
+
+  it("leaves out a stored value that is not an attachment, rather than fail the panel", () => {
+    const stored = [null, "x", { url: 42 }, video] as unknown as MediaAttachment[];
+    expect(buildAttachmentGallery(stored, t)?.querySelectorAll(".sp-attachment")).toHaveLength(1);
+    expect(buildAttachmentGallery("not a list" as unknown as MediaAttachment[], t)).toBeNull();
+  });
+
   it("does not put a fallback in place of an image that fails", () => {
     const image: MediaAttachment = { ...video, mimeType: "image/png", kind: "image", name: "shot.png" };
     const gallery = buildAttachmentGallery([image], t);

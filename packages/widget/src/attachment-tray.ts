@@ -76,6 +76,7 @@ const NAME_MAX = 200;
 
 const ICON_PAPERCLIP = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>`;
 const ICON_PLAY = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>`;
+const ICON_STOP = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>`;
 const ICON_RECORD = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4" fill="currentColor" stroke="none"/></svg>`;
 /** Red of the dot while recording — the universal "on air" colour, whatever the theme. */
 const RECORDING_RED = "#e5484d";
@@ -124,6 +125,8 @@ interface TrayItem {
   tile: HTMLElement;
   bar: HTMLElement;
   remove: HTMLButtonElement;
+  /** Over a failed upload's tile: a button, so a keyboard reaches the retry too. */
+  retry: HTMLButtonElement;
 }
 
 /** Build a tray over `source`. */
@@ -174,19 +177,20 @@ export function createAttachmentTray({
     input.value = "";
   });
 
+  // Icon-only, named by its `aria-label` and its tooltip: beside the shortcut
+  // hint and Send, a worded button wraps the composer's footer outside en,
+  // ja and ko (348 px in the panel), and pushes Send out of it in ru.
   const button = document.createElement("button");
   button.type = "button";
   button.style.cssText = /* css */ `
-    height:34px;padding:0 10px;margin-right:auto;border:none;border-radius:9999px;
-    display:inline-flex;align-items:center;gap:6px;cursor:pointer;
+    width:34px;height:34px;padding:0;margin-right:auto;border:none;border-radius:9999px;flex-shrink:0;
+    display:inline-flex;align-items:center;justify-content:center;cursor:pointer;
     background:transparent;color:${colors.textSecondary};
-    font:500 13px/1 inherit;letter-spacing:-0.005em;
     transition:background-color 0.15s ease,color 0.15s ease;
   `;
   const clip = parseSvg(ICON_PAPERCLIP);
   clip.style.cssText = "width:16px;height:16px;flex-shrink:0;";
-  const buttonLabel = document.createElement("span");
-  button.append(clip, buttonLabel);
+  button.append(clip);
   // A sibling of the tiles: an input inside the button would be interactive
   // content nested in interactive content.
   element.appendChild(input);
@@ -211,10 +215,9 @@ export function createAttachmentTray({
   let recordingElapsed = 0;
   let recordButton: HTMLButtonElement | null = null;
   const recordIcon = parseSvg(ICON_RECORD);
-  const recordLabel = document.createElement("span");
-  // The running time, beside the button while it records: seen, not read
-  // out every second, and outside the button so its name holds all it shows
-  // (WCAG 2.5.3: "Stop" in "Stop recording").
+  const stopIcon = parseSvg(ICON_STOP);
+  // The running time, beside the button while it records: seen, not read out
+  // every second (the button's name says "Stop recording").
   const recordTime = document.createElement("span");
   recordTime.setAttribute("aria-hidden", "true");
   if (recordable) {
@@ -224,8 +227,9 @@ export function createAttachmentTray({
     // It, not Attach, pushes the rest of the row aside.
     button.style.marginRight = "0";
     recordIcon.style.cssText = "width:16px;height:16px;flex-shrink:0;";
-    recordTime.style.cssText = `font:500 13px/1 inherit;font-variant-numeric:tabular-nums;color:${colors.textSecondary};`;
-    recordButton.append(recordIcon, recordLabel);
+    stopIcon.style.cssText = `width:16px;height:16px;flex-shrink:0;color:${RECORDING_RED};`;
+    recordTime.style.cssText = `font-size:13px;font-weight:500;line-height:1;font-variant-numeric:tabular-nums;color:${colors.textSecondary};`;
+    recordButton.append(recordIcon);
     const recordHost = recordButton;
     recordButton.addEventListener("click", () => {
       if (disabled || recordingStarts) return;
@@ -255,9 +259,9 @@ export function createAttachmentTray({
   const paintRecordButton = (): void => {
     if (!recordButton) return;
     const on = recording !== null;
-    recordIcon.style.color = on ? RECORDING_RED : "";
-    // The visible word is in the accessible name (WCAG 2.5.3): Stop / Stop recording.
-    setText(recordLabel, on ? t("attachments.recordStopShort") : t("attachments.record"));
+    // A red square while it records: a click stops it.
+    const icon = on ? stopIcon : recordIcon;
+    if (recordButton.firstChild !== icon) recordButton.replaceChildren(icon);
     setText(recordTime, formatElapsed(recordingElapsed));
     if (on && !recordTime.isConnected) {
       recordButton.after(recordTime);
@@ -325,6 +329,8 @@ export function createAttachmentTray({
     const full = items.length >= capabilities.maxPerMessage;
     button.style.display = full ? "none" : "inline-flex";
     if (recordButton) recordButton.style.display = full && !recording ? "none" : "inline-flex";
+    // Each name carries its place when there are several: it changes as files come and go.
+    for (const item of items) labelItem(item);
     for (const listener of listeners) listener();
   };
   const announce = (text: string): void => setText(status, text);
@@ -335,7 +341,6 @@ export function createAttachmentTray({
   };
 
   const refreshLabels = (): void => {
-    setText(buttonLabel, t("attachments.add"));
     button.setAttribute("aria-label", t("attachments.addAria"));
     button.title = t("attachments.addAria");
     tiles.setAttribute("aria-label", t("attachments.label"));
@@ -344,17 +349,28 @@ export function createAttachmentTray({
   };
 
   const labelItem = (item: TrayItem): void => {
+    // Two files of one name get two names: a pasted screenshot is always `image.png`.
+    const name =
+      items.length > 1
+        ? tWithParams(t, "attachments.numbered", {
+            name: item.name,
+            index: items.indexOf(item) + 1,
+            count: items.length,
+          })
+        : item.name;
     const status =
       item.state === "uploading" ? t("attachments.uploading") : item.state === "error" ? t("attachments.failed") : "";
-    item.tile.title = status ? `${item.name} — ${status}` : `${item.name} (${formatByteSize(item.file.size, locale)})`;
+    item.tile.title = status ? `${name} — ${status}` : `${name} (${formatByteSize(item.file.size, locale)})`;
     item.tile.setAttribute("aria-label", item.tile.title);
-    item.remove.setAttribute("aria-label", tWithParams(t, "attachments.remove", { name: item.name }));
+    item.remove.setAttribute("aria-label", tWithParams(t, "attachments.remove", { name }));
+    item.retry.setAttribute("aria-label", `${name} — ${t("attachments.failed")}`);
   };
 
   const paint = (item: TrayItem): void => {
     item.tile.style.outline = item.state === "error" ? `2px solid ${colors.surface.danger}` : "none";
     item.tile.style.opacity = item.state === "uploading" ? "0.75" : "1";
     item.bar.parentElement?.style.setProperty("display", item.state === "uploading" ? "block" : "none");
+    item.retry.style.display = item.state === "error" ? "flex" : "none";
     labelItem(item);
   };
 
@@ -429,9 +445,21 @@ export function createAttachmentTray({
     cross.style.cssText = "width:14px;height:14px;";
     remove.appendChild(cross);
     focusRing(remove, colors.accent);
+    // Covers the tile once its upload failed; hidden otherwise.
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.style.cssText = /* css */ `
+      position:absolute;inset:0;display:none;align-items:center;justify-content:center;
+      border:none;border-radius:10px;padding:0;cursor:pointer;
+      background:rgba(0,0,0,0.35);color:#fff;font-size:20px;font-weight:700;line-height:1;
+    `;
+    retry.textContent = "\u21bb";
+    focusRing(retry, colors.accent);
+    tile.appendChild(retry);
+    // Above the retry overlay: a failed file can still be removed.
     tile.appendChild(remove);
     const name = file.name.slice(0, NAME_MAX) || "attachment";
-    return { file, name, previewUrl, tile, bar, remove };
+    return { file, name, previewUrl, tile, bar, remove, retry };
   };
 
   const start = (item: TrayItem, mimeType: AttachmentMimeType): void => {
@@ -499,9 +527,9 @@ export function createAttachmentTray({
       built.remove.addEventListener("click", () => {
         if (!disabled) removeItem(item);
       });
-      // A failed upload retries on a click on its tile.
-      built.tile.addEventListener("click", (event) => {
-        if (disabled || item.state !== "error" || built.remove.contains(event.target as Node)) return;
+      // A failed upload retries from the button over its tile.
+      built.retry.addEventListener("click", () => {
+        if (disabled || item.state !== "error") return;
         start(item, mimeType);
       });
       items.push(item);
